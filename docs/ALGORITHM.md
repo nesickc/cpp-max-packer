@@ -368,7 +368,10 @@ because copies a hair past the clearance can take the exact kernel seconds.
 The first pair is the exception: its fields and maps cost about a second whatever
 the budget (0.6 to 1.3 s on the scoreboard's models), which a tenth of a ten-second
 run barely covers, so it may take two seconds, though never more than twice the
-share. Runs of twenty seconds or more are unchanged; in a ten-second run a part
+share. The floor is time and not an amount of work on purpose: the same fields
+take several seconds on one thread, and owing the pair its work whatever the clock
+took a copy from six five-second solver tests, whose later phases need that time.
+Runs of twenty seconds or more are unchanged; in a ten-second run a part
 whose first pair finds nothing (the L prism) reaches its count a second later. At
 zero pair clearance contact cannot be validated, so tightening adds nothing there.
 
