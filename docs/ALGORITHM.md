@@ -364,7 +364,12 @@ Among equal counts the search prefers a B offset, and a layer shift, with free
 cells on every side: one pinned in a single cell sits off-centre between its
 neighbours and can tighten less. Searching and tightening each take at most a
 tenth of the remaining time, and one cluster check at most a sixteenth of that,
-because copies a hair past the clearance can take the exact kernel seconds. At
+because copies a hair past the clearance can take the exact kernel seconds.
+The first pair is the exception: its fields and maps cost about a second whatever
+the budget (0.6 to 1.3 s on the scoreboard's models), which a tenth of a ten-second
+run barely covers, so it may take two seconds, though never more than twice the
+share. Runs of twenty seconds or more are unchanged; in a ten-second run a part
+whose first pair finds nothing (the L prism) reaches its count a second later. At
 zero pair clearance contact cannot be validated, so tightening adds nothing there.
 
 The simplified Pryanik in the 400 x 340 x 285 mm box at zero clearance goes from
