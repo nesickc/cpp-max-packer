@@ -381,9 +381,25 @@ each holding 12 copies and 12 flipped twins with every wing tucked against the
 neighbouring twin (330 in 60 s). Lattices are still found on whole planning
 cells, and tightening only shrinks them along their axes, so a layout that needs
 a half-cell shift between layers is not found: 66 spheres of 10 mm in a 40.6 mm
-cube stay at 64. On parts whose rasters do not finish
-within the share, as for the exact Pryanik-2 mesh on one thread, the phase gives
-up without a layout.
+cube stay at 64.
+
+A pair is searched only once its fields exist: one raster of the part for each
+bounds corner its two rotations use, and as many again grown by a pair clearance,
+all at about the same cost. The first of them may therefore take an equal part of
+the first pair's time and no more, and a field that runs out of kernel work ends
+the phase, since every field is the same mesh at the same pitch. This is for the
+exact Pryanik-2 mesh (139,212 triangles of about 0.2 mm): the raster visits at
+least 27 cells for a triangle smaller than a cell (751 million units whatever the
+pitch), and each of the 129 regions its surface relief pinches off between
+boundary cells is classified by a ray against every triangle (48 million units,
+0.27 s), so a field ran out of its 1.3 billion units after four seconds and the
+phase spent its whole share without a pair searched. It now stops after 1.3 s
+(four fields) or 2.7 s (two, at zero pair clearance), and 435 copies come at 12.8 s
+of a 60-second run instead of 17. Making those fields affordable was measured and
+not kept: the lattice then finds 325 copies at 1 mm and 440 at zero clearance,
+against the 435 and 450 of the later phases, and takes twice the time, because
+the validator needs 0.4 to 1.1 s for a corner cluster of this mesh and every
+tightening check runs out of its third of a second.
 
 ## Conservative fields and FFT correlation
 

@@ -572,10 +572,14 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
     // comes from the part rasterized in its own frame with the lattice anchored
     // at the bounds corner that the rotation takes to the low corner: at most
     // eight rasters for all 24 rotations, exact rather than resampled.
-    const auto local_field = [&](Level& level, unsigned corner,
-                                 bool grown) -> std::shared_ptr<const geometry::CellField> {
+    // Every field is the same mesh at the same pitch, so one that runs out of
+    // kernel work, or of its part of the first pair's time (see `search_task`),
+    // says the same of all the others.
+    bool unaffordable = false, timed = false;
+    const auto local_field = [&](Level& level, unsigned corner, bool grown,
+                                 const RunControl& until) -> std::shared_ptr<const geometry::CellField> {
         auto& entry = grown ? level.local_grown[corner] : level.local_kernels[corner];
-        if (entry) {
+        if (entry || unaffordable) {
             return entry;
         }
         geometry::GridWindow window;
@@ -592,10 +596,24 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
                 window.first[axis] + 1);
         }
         // Placed fields keep the world lattice; object kernels would move the part onto its origin.
-        entry = owned(geometry::voxelize_placed(voxels, window, { "slab-origin", {}, { 0, 0, 0, 1 } },
-                                                grown ? gap : 0.0, limits(), attempt, control, raster.get()));
+        auto made = geometry::voxelize_placed(voxels, window, { "slab-origin", {}, { 0, 0, 0, 1 } },
+                                              grown ? gap : 0.0, limits(), attempt, until, raster.get());
+        const auto* failure = std::get_if<geometry::RepresentationFailure>(&made);
+        unaffordable = failure && failure->code == "FIELD_KERNEL_WORK_LIMIT";
+        entry = owned(std::move(made));
         held += entry ? entry->cells().size() : 0;
         return entry;
+    };
+    // The bounds corner of the part that a rotation takes to the low corner.
+    const auto corner_of = [&](std::size_t index) {
+        const auto& matrix = shapes[index].matrix;
+        unsigned corner {};
+        for (std::size_t row = 0; row != 3; ++row) {
+            for (std::size_t column = 0; column != 3; ++column) {
+                corner |= matrix[row * 3 + column] < 0 ? 1U << column : 0U;
+            }
+        }
+        return corner;
     };
     const auto rotated = [&](const Level& level, const geometry::CellField& local, const Matrix& matrix) {
         auto field = std::make_shared<Field>();
@@ -645,15 +663,10 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
             return true;
         }
         const auto& matrix = shapes[index].matrix;
-        unsigned corner {};
-        for (std::size_t row = 0; row != 3; ++row) {
-            for (std::size_t column = 0; column != 3; ++column) {
-                corner |= matrix[row * 3 + column] < 0 ? 1U << column : 0U;
-            }
-        }
-        const auto kernel = local_field(level, corner, false);
+        const auto corner = corner_of(index);
+        const auto kernel = local_field(level, corner, false, control);
         // Disjoint conservative cells already keep copies apart at zero clearance.
-        const auto grown = pair > 0 ? local_field(level, corner, true) : kernel;
+        const auto grown = kernel && pair > 0 ? local_field(level, corner, true, control) : kernel;
         if (!kernel || !grown) {
             return false;
         }
@@ -916,6 +929,23 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
         if (room_a[0] < 0 || room_a[1] < 0 || room_b[0] < 0 || room_b[1] < 0) {
             return true;
         }
+        // A pair is searched only once its fields exist: one raster of the part
+        // for each bounds corner its two rotations use, and as many again grown
+        // by a pair clearance, all costing about the same. So the first field
+        // of the phase may take its equal part of the time its pair has left.
+        // Past that the others cannot fit either, and the phase ends there and
+        // then: a 139,000-triangle part, whose fields take four seconds each
+        // before running out of kernel work, used to cost a 60-second run its
+        // whole 5.3 s share without a pair searched.
+        if (!timed && control.deadline) {
+            timed = true;
+            const auto corner = corner_of(task.a);
+            const int fields = (corner == corner_of(task.b) ? 1 : 2) * (pair > 0 ? 2 : 1);
+            const auto now = budget.now();
+            auto part = control;
+            part.deadline = now + (std::max(*control.deadline, now) - now) / fields;
+            unaffordable = !local_field(level, corner, false, part);
+        }
         const auto aa = volume(level, task.a, task.a), bb = volume(level, task.b, task.b),
                    ab = volume(level, task.a, task.b), ba = volume(level, task.b, task.a);
         // A, B, then B over A and A over B, for a layer `offset` cells above another.
@@ -926,9 +956,10 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
         // Level copies sit with their bounds' low faces on the same slab floor.
         const auto level_maps = aa && bb && ab && ba ? between(0) : std::array<NoFit, 4> {};
         if (!level_maps[0].data || !level_maps[1].data || !level_maps[2].data) {
-            // One pair's map failing leaves the other pairs to search.
-            stats.outcome = interrupted_or("SLAB_LATTICE_CORRELATION");
-            return stats.outcome != "SLAB_LATTICE_INTERRUPTED";
+            // One pair's map failing leaves the other pairs to search, unless
+            // no pair's fields can be built.
+            stats.outcome = interrupted_or(unaffordable ? "SLAB_LATTICE_FIELD" : "SLAB_LATTICE_CORRELATION");
+            return stats.outcome == "SLAB_LATTICE_CORRELATION";
         }
         ++stats.searches;
         // Shifted layers can stack closer than identical ones, so layouts with

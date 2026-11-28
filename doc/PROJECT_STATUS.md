@@ -175,5 +175,12 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
 8. The panel's RAM estimate covers the fields and FFT buffers of the lattice and gap-fill
    phases, each reported before it allocates them (the largest so far is shown). The grid,
    block and row phases and the validator are not in it.
+9. Layered lattices are not searched on the exact Pryanik-2 mesh (139,212 triangles): one
+   field of it costs more than the 1.3 billion units of kernel work a field may use. The
+   phase used to spend its whole share (5.3 s of 60) finding that out and now stops after
+   1.3 to 2.7 s, so 435 copies come at 12.8 s instead of 17. With affordable fields it
+   finds 325 (1 mm) and 440 (zero clearance) against the 435 and 450 of the later phases,
+   because the validator is too slow on this mesh for tightening
+   (see [ALGORITHM.md](../docs/ALGORITHM.md)).
 
 See [ALGORITHM.md](../docs/ALGORITHM.md) and [BUILDING.md](../docs/BUILDING.md).
