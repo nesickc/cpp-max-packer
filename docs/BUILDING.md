@@ -106,6 +106,13 @@ On first use the bundler downloads NSIS and the WebView2 installer (about 215 MB
 `%LOCALAPPDATA%\tauri`; the setup is about 212 MiB. CI uploads it as the
 `spectrapack-setup` artifact.
 
+`-Mode Dev` starts the Tauri development window after staging; `-Mode Test -TestStlPath <file>`
+runs the Rust core tests against the native engine. Frontend checks: `pnpm desktop:check`,
+`pnpm desktop:test`, `pnpm contracts:check`; `pnpm desktop:dev` serves the frontend alone on
+port 1420, without the native workflow. Staging generates the third-party notices under
+`engine-resources/third-party/` (not committed). The user guide, [DESKTOP.md](DESKTOP.md),
+is built into the frontend and opens from the app's Guide button.
+
 The product version is `project(SpectraPack VERSION ...)` in `CMakeLists.txt`. The engine
 reports it in `capabilities --json`; the desktop build gives the staged engine's version
 to the shell and the setup. Rebuild the engine after changing it.

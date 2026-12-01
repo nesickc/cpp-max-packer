@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-11-28. Details belong in PRs and `.local/` logs.
+Updated 2026-12-01. Details belong in PRs and `.local/` logs.
 
 ## What works
 
@@ -145,9 +145,11 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
     hashing: 94% of a 429-copy export). Cancel ends them within about a second (the engine
     is terminated after 2 s), keeping the previous object, result and project; a cancelled
     or failed export removes the folder it created.
-13. [ ] **Guide and messages** (§2.2, §8.5). *Done when* `docs/DESKTOP.md` is a short user
-    guide opened from the app, the results panel states the geometric-only scope, and a
-    failed STL export says to raise clearance and that the JSON stays valid.
+13. [x] **Guide and messages** (§2.2, §8.5). [DESKTOP.md](../docs/DESKTOP.md) is the user
+    guide; it is built into the app and Guide in the header opens it offline. The results
+    panel says once that a result is best found and checked for overlap, containment and
+    clearances only, with what that leaves out beside it. A checked STL export that rounding
+    breaks says to raise the clearance and that the result, its JSON and the project stay valid.
 14. [ ] **Release run** (AT-01, AT-14, AT-15 box journey). From the installer on clean
     Windows 11, offline: the whole journey, then `scoreboard.py --record`.
 

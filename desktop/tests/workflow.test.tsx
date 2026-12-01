@@ -459,6 +459,30 @@ describe('§7.1 project and export actions', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('No image to export');
     expect(native.exportPng).not.toHaveBeenCalled();
   });
+  it('§2.2 the results panel states once that a result is best found and checked for geometry only', async () => {
+    native.state.mockResolvedValue(solved());
+    render(<App/>);
+    const results = await screen.findByRole('complementary', {name:'Packing results'});
+    await waitFor(() => expect(results.textContent).toContain('validated copies'));
+    expect(results.textContent!.match(/Checked for overlap, containment and clearances only/g)).toHaveLength(1);
+    expect(results.textContent).toContain('Best found, not proven optimal');
+    for (const scope of ['printability', 'strength', 'packaging']) expect(results.textContent).toContain(scope);
+  });
+  it('Guide opens the user guide inside the app and closes it', async () => {
+    native.state.mockResolvedValue(solved());
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button', {name:'Guide'}));
+    const guide = screen.getByRole('dialog', {name:'SpectraPack guide'});
+    for (const heading of ['1. Import the part', '5. Start, Stop and Continue', '8. Export', 'What a result means'])
+      expect(screen.getByRole('heading', {name:heading})).toBeDefined();
+    expect(guide.textContent).toContain('raise the clearance');
+    expect(guide.textContent).not.toContain('T-008');
+    fireEvent.keyDown(window, {key:'Escape'});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name:'Guide'}));
+    fireEvent.click(screen.getByRole('button', {name:'Close guide'}));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
   it('a finished save or export can show its folder until the next operation', async () => {
     const state = solved();
     native.state.mockResolvedValue(state); native.reveal.mockResolvedValue(undefined);
