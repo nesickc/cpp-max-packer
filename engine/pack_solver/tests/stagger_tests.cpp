@@ -624,6 +624,44 @@ TEST_CASE("Slab lattices search their first pair when its fields outlast the tim
     REQUIRE(checked.validated_solution);
 }
 
+TEST_CASE("Slab lattices give their time back when a field takes too long to build", "[solver][slab-lattice]")
+{
+    // The same spheres and ten seconds, two of them for the first pair, which
+    // needs a field of the sphere and a second one grown by the clearance. The
+    // clock is again the test's own: once the planner has chosen its cells,
+    // every reading of it costs five milliseconds, so the first field alone
+    // would outlast both seconds. The planner stops when that field has used
+    // its half of them and reports why, leaving the rest to the later phases.
+    const auto context = spheres_context();
+    struct Slow {
+        spectrapack::runtime::Clock::time_point now;
+        bool ticking {};
+    };
+    const auto start = spectrapack::runtime::Clock::now();
+    Slow clock { start };
+    sol::detail::SlabLatticeRequest request;
+    request.max_working_bytes = 512ULL << 20;
+    request.capacity = 64;
+    request.to_beat = 8;
+    request.working_set_estimate = [](void* slow, std::uint64_t) noexcept { static_cast<Slow*>(slow)->ticking = true; };
+    request.working_set_context = &clock;
+    const sol::RunControl control { {}, start + std::chrono::seconds(10),
+                                    [](void* slow) noexcept {
+        auto& told = *static_cast<Slow*>(slow);
+        told.now += std::chrono::milliseconds(told.ticking ? 5 : 0);
+        return told.now;
+    }, &clock };
+    std::vector<std::vector<geo::CopyPose>> layouts;
+    const std::vector<geo::Quaternion> rotations { { 0, 0, 0, 1 } };
+    const auto stats = sol::detail::plan_slab_lattices(context, rotations, request, control, layouts);
+    const auto used = std::chrono::duration<double>(clock.now - start).count();
+    INFO(stats.outcome << " after " << used << " s");
+    REQUIRE(layouts.empty());
+    REQUIRE(stats.outcome == "SLAB_LATTICE_FIELD");
+    REQUIRE(used > 0.9);
+    REQUIRE(used < 1.5);
+}
+
 TEST_CASE("Slab lattices stack chevrons closer than their height", "[solver][slab-lattice]")
 {
     // A roof-shaped section 1.4 high whose arms are 0.4 thick. Identical layers
