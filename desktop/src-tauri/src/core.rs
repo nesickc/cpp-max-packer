@@ -492,6 +492,21 @@ fn remove_export(folder: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+// STL stores float32 coordinates. When rounding the placed copies breaks a
+// clearance the engine refuses the STL (spec §8.5); say what to do about it.
+fn explain_export_failure(failure: DesktopError) -> DesktopError {
+    if failure.code != "EXPORT_QUANTIZATION_FAILED" {
+        return failure;
+    }
+    DesktopError {
+        message: "The packed STL was not written: rounding the copies to the STL's 32-bit \
+                  coordinates broke the required clearance. Raise the clearance between copies \
+                  or to the walls and start packing again. The result is still valid: Export \
+                  result JSON and Save project work as before."
+            .into(),
+        ..failure
+    }
+}
 
 impl Core {
     pub fn new(engine: PathBuf, root: PathBuf) -> Outcome<Self> {
@@ -1675,6 +1690,7 @@ impl Core {
                 pair(&mut args, "--stl", &output.join("packed.stl"));
             }
             if let Err(failure) = core.run_with(&args, &root, Some(&op)) {
+                let failure = explain_export_failure(failure);
                 // A failed or cancelled export leaves nothing behind: the folder
                 // is this export's own.
                 return Err(match remove_export(&output) {
@@ -1928,6 +1944,18 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_rounding_failure_of_stl_export_says_to_raise_clearance_and_keeps_json() {
+        let mut engine = error("EXPORT_QUANTIZATION_FAILED", "Quantized STL copies did not pass native validation.");
+        engine.details = json!({ "validation_code": "PAIR_CLEARANCE" });
+        let shown = explain_export_failure(engine);
+        assert_eq!(shown.code, "EXPORT_QUANTIZATION_FAILED");
+        assert!(shown.message.contains("Raise the clearance"), "{}", shown.message);
+        assert!(shown.message.contains("Export result JSON"), "{}", shown.message);
+        assert_eq!(shown.details["validation_code"], "PAIR_CLEARANCE");
+        let other = explain_export_failure(error("EXPORT_WRITE_FAILED", "Export stage could not be written."));
+        assert_eq!(other.message, "Export stage could not be written.");
+    }
     #[cfg(windows)]
     #[test]
     fn post_spawn_failure_reaps_child_before_failed_operation_is_published() {

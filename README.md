@@ -17,7 +17,7 @@ are tracked separately from the remaining full-product acceptance gates.
 - [Initial architecture](doc/ARCHITECTURE.md) and [architecture decision](spec/decisions/0001-initial-architecture.md)
 - [Executable fixture checks](tests/README.md) and [spec-linked TDD plan](tests/TEST_PLAN.md)
 - [Native build instructions](docs/BUILDING.md), [CPU dependency inventory](docs/DEPENDENCIES.md)
-- [Desktop workflow](docs/DESKTOP.md) and [T-008 scope/evidence](doc/T-008.md)
+- [Desktop user guide](docs/DESKTOP.md)
 - [Original setup guide](doc/codex-local-agent-setup-guide.md)
 
 From PowerShell, retrieve only the relevant spec text:
