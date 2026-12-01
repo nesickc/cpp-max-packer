@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -406,13 +407,16 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
     const auto& context = *shared;
     // Searching takes at most a tenth of the remaining time (flipped twins,
     // searched first, usually win early) and tightening as much again; the
-    // search clock stops while a pair's lattices are tightened.
+    // search clock stops while a pair's lattices are tightened. Until the first
+    // pair has been searched the phase has `grace` more (see the task loop).
     auto control = budget, tightening = budget;
-    auto share = budget.now() - budget.now(), tightened = share;
+    auto share = budget.now() - budget.now(), tightened = share, grace = share;
     if (budget.deadline) {
         const auto now = budget.now();
         share = (std::max(*budget.deadline, now) - now) / 10;
-        control.deadline = now + share;
+        const auto floor = std::chrono::duration_cast<decltype(share)>(std::chrono::seconds(2));
+        grace = std::clamp(floor - share, grace, share);
+        control.deadline = now + share + grace;
     }
     // One cluster check: copies a hair past the clearance can take the exact
     // kernel seconds to tell apart, and an answer that late is not worth having.
@@ -1063,9 +1067,21 @@ SlabLatticeStats plan_slab_lattices(const std::shared_ptr<const geometry::Valida
     };
 
     auto level = make_level(pitch);
+    // The first pair's fields and maps cost about a second whatever the budget
+    // (0.6 to 1.3 s on the scoreboard's models), and a tenth of a ten-second run
+    // barely covers that: on a busy machine nothing was left for the search, and
+    // 14 spheres in the 24.6 mm cube became 10. So the first pair may take two
+    // seconds from the start of the phase, though never more than twice the
+    // share. Later pairs start only while the share itself lasts.
+    bool first = true;
     for (const auto& task : tasks) {
-        if (control.poll() != runtime::StopCause::none || !search_task(level, task, false, control) ||
-            !search_task(level, task, true, control)) {
+        const bool more = control.poll() == runtime::StopCause::none && search_task(level, task, false, control) &&
+                          search_task(level, task, true, control);
+        if (first && control.deadline) {
+            *control.deadline -= grace;
+        }
+        first = false;
+        if (!more) {
             break;
         }
     }

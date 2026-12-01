@@ -41,7 +41,7 @@ Release, eight threads; 10-second analytic and 60-second STL budgets; Pryanik in
 | tile5, tile10 (45° turns, 0.1/0.1 mm) | **5**, 9 | 5, 9 | 5, 10 |
 | tile5-0, tile10-0 (45° turns, 0/0.1 mm) | **5**, 9 | 5, 9 | 5, 10 |
 | yasya-0, -1, -wall0 (envelope, 400 x 240 x 200 mm) | **74**, 74, 74 | 74 | 74 |
-| bunny (envelope, 400 x 340 x 285 mm, local model) | **47** (48 once, at 59 s) | 46 | 47 |
+| bunny (envelope, 400 x 340 x 285 mm, local model) | **47** (48 at 58 s on a quiet machine) | 46 | 47 |
 | benchy (envelope, 240 x 170 x 90 mm, local model) | **47** | 46 | 47 |
 
 ## Current goal: Core v1.0
@@ -165,10 +165,11 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    Every copy is still reimported and enclosure-certified; fewer cores take longer.
 6. Projects saved before the diagonal/2000 envelope offset need re-import.
 7. Timed searches still depend on machine load: the same settings can return a
-   different count on a busy machine (the 40.6 mm sphere cube gave 66 once, 64 since;
-   on 18 November the 24.6 mm cube gave 10 instead of 14 in one run of ten, and on
-   28 November in 12 of 32 runs with the engine from `main` and 15 of 37 with #66,
-   before and after a restart).
+   different count on a busy machine (the 40.6 mm sphere cube gave 66 once, 64 since).
+   One cause is fixed: the 24.6 mm sphere cube gave 10 instead of 14 in about four runs
+   of ten on 28 November, because building the first lattice pair's fields used up the
+   lattice search's tenth of a ten-second run. That pair now gets two seconds; with four
+   cores kept busy it holds 14 in ten runs of ten (six before).
    The engine asks Windows not to throttle it while its app is in the background, but
    most of a search still runs on one core, so other busy programs slow it.
 8. The panel's RAM estimate covers the fields and FFT buffers of the lattice and gap-fill

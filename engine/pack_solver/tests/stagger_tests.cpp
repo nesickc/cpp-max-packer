@@ -541,20 +541,25 @@ geo::test_support::Mesh icosphere(double diameter)
     }
     return mesh;
 }
+
+// Fourteen 10 mm spheres fit a 24.6 mm cube 0.1 mm apart only on the corners
+// and face centres of a cube 14.28 to 14.4 mm wide.
+std::shared_ptr<const geo::ValidationContext> spheres_context()
+{
+    geo::Constraints constraints;
+    constraints.pair_clearance_mm = constraints.wall_clearance_mm = .1;
+    constraints.orientations.mode = geo::OrientationMode::cube;
+    return std::get<std::shared_ptr<const geo::ValidationContext>>(geo::make_validation_context(
+        geo::test_support::accepted(icosphere(10), geo::AssetRole::object), geo::BoxDimensions { 24.6, 24.6, 24.6 },
+        constraints));
+}
 }  // namespace
 
 TEST_CASE("Slab lattices tighten spheres to face-centred contact", "[solver][slab-lattice]")
 {
-    // Fourteen 10 mm spheres fit a 24.6 mm cube 0.1 mm apart only on the corners
-    // and face centres of a cube 14.28 to 14.4 mm wide. Planning cells are 0.2 mm
-    // and conservative, so that lattice exists only once a looser one has been
-    // shrunk until the spheres touch.
-    geo::Constraints constraints;
-    constraints.pair_clearance_mm = constraints.wall_clearance_mm = .1;
-    constraints.orientations.mode = geo::OrientationMode::cube;
-    const auto context = std::get<std::shared_ptr<const geo::ValidationContext>>(geo::make_validation_context(
-        geo::test_support::accepted(icosphere(10), geo::AssetRole::object), geo::BoxDimensions { 24.6, 24.6, 24.6 },
-        constraints));
+    // Planning cells are 0.2 mm and conservative, so the fourteen-sphere lattice
+    // exists only once a looser one has been shrunk until the spheres touch.
+    const auto context = spheres_context();
     sol::detail::SlabLatticeRequest request;
     request.threads = 4;
     request.max_working_bytes = 512ULL << 20;
@@ -564,6 +569,52 @@ TEST_CASE("Slab lattices tighten spheres to face-centred contact", "[solver][sla
     const std::vector<geo::Quaternion> rotations { { 0, 0, 0, 1 } };
     const auto stats = sol::detail::plan_slab_lattices(context, rotations, request, {}, layouts);
     INFO(stats.outcome << " pitch=" << stats.pitch_mm << " searches=" << stats.searches);
+    REQUIRE_FALSE(layouts.empty());
+    REQUIRE(layouts.front().size() == 14);
+    const auto checked =
+        geo::validate(context, std::get<std::shared_ptr<const geo::Candidate>>(
+                                   geo::make_candidate(context, layouts.front())));
+    INFO(checked.report.code);
+    REQUIRE(checked.validated_solution);
+}
+
+TEST_CASE("Slab lattices search their first pair when its fields outlast the time share", "[solver][slab-lattice]")
+{
+    // The same spheres with ten seconds of the run left, one of them for the
+    // lattice search. The clock is the test's own, so no machine's speed
+    // matters: it stands still until the planner has chosen its cells and then
+    // jumps, as if building the first fields had taken that long. After a
+    // second and a half the share is spent but the first pair's two seconds
+    // are not, and the pair is searched; after two and a half nothing is owed,
+    // because the later phases need the time.
+    const bool owed = GENERATE(true, false);
+    const auto context = spheres_context();
+    struct Jump {
+        spectrapack::runtime::Clock::time_point now, then;
+    };
+    const auto start = spectrapack::runtime::Clock::now();
+    Jump clock { start, start + std::chrono::milliseconds(owed ? 1500 : 2500) };
+    sol::detail::SlabLatticeRequest request;
+    request.threads = 4;
+    request.max_working_bytes = 512ULL << 20;
+    request.capacity = 64;
+    request.to_beat = 8;
+    request.working_set_estimate = [](void* jump, std::uint64_t) noexcept {
+        auto& told = *static_cast<Jump*>(jump);
+        told.now = told.then;
+    };
+    request.working_set_context = &clock;
+    const sol::RunControl control { {}, start + std::chrono::seconds(10),
+                                    [](void* jump) noexcept { return static_cast<const Jump*>(jump)->now; }, &clock };
+    std::vector<std::vector<geo::CopyPose>> layouts;
+    const std::vector<geo::Quaternion> rotations { { 0, 0, 0, 1 } };
+    const auto stats = sol::detail::plan_slab_lattices(context, rotations, request, control, layouts);
+    INFO(stats.outcome << " pitch=" << stats.pitch_mm << " searches=" << stats.searches);
+    REQUIRE(clock.now == clock.then);
+    if (!owed) {
+        REQUIRE(layouts.empty());
+        return;
+    }
     REQUIRE_FALSE(layouts.empty());
     REQUIRE(layouts.front().size() == 14);
     const auto checked =
