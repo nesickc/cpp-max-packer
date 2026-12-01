@@ -61,7 +61,7 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
 3. [x] **Build output and installer** (SYS-01/02, §4.3). `Invoke-Desktop.ps1 -Mode Build`
    leaves `bin/release/spectrapack-desktop.exe` with its engine and notices (`-DebugBuild`:
    `bin/debug/`); `-Mode Installer` adds an unsigned `bin/installer/SpectraPack_0.1.0_x64-setup.exe`
-   (212 MiB) with the offline WebView2 installer, which CI uploads. The CMake project
+   (288 MiB) with the offline WebView2 installer, which CI uploads. The CMake project
    version (0.1.0) is the product version.
 
 **Denser packing**
@@ -152,6 +152,16 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
     breaks says to raise the clearance and that the result, its JSON and the project stay valid.
 14. [ ] **Release run** (AT-01, AT-14, AT-15 box journey). From the installer on clean
     Windows 11, offline: the whole journey, then `scoreboard.py --record`.
+    Done on the development laptop on 1 December at `757ecb4`: all suites pass, the setup
+    installs and uninstalls silently, and the installed app went through guide, import,
+    preset, Start, Stop (acknowledged in 0.1 s), Continue (72 to 80 copies), selection,
+    hiding, clipping, the three views, Save As to a Cyrillic path, Open of a moved copy,
+    and JSON, checked STL and PNG export. Altered, overlapping and truncated projects and
+    broken STLs are refused and the result stays. The app had no network connection at
+    either check and ships no library beside its two programs. The scoreboard is recorded. *Still open:* the same
+    journey on a clean, offline Windows 11 (this laptop has WebView2 and is online, and
+    the setup ran inside another app's private storage), drag and drop, and keyboard use.
+    Scripts and artifacts: `.local/release-run/`.
 
 ## Known problems
 
@@ -184,5 +194,13 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    finds 325 (1 mm) and 440 (zero clearance) against the 435 and 450 of the later phases,
    because the validator is too slow on this mesh for tightening
    (see [ALGORITHM.md](../docs/ALGORITHM.md)).
+10. Small faults the release run found in the desktop: the part's dimensions show all
+    their digits (78.0188980102539 mm); the status line under the viewer keeps "Import an
+    STL, check its dimensions, then start packing." after a search, an open or a failed
+    operation; a truncated binary STL is refused as "ASCII STL must begin each section
+    with solid"; an opened project shows the project file's name as the part's name; the
+    camera is not refitted when the box changes; and the engine reports its commit as
+    `-dirty` when the checkout only has untracked files (the local models), so a release
+    must be built from a clean checkout.
 
 See [ALGORITHM.md](../docs/ALGORITHM.md) and [BUILDING.md](../docs/BUILDING.md).
