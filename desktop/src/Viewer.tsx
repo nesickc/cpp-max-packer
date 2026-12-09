@@ -150,7 +150,8 @@ export function Viewer({ mode, preview, envelopePreview, placements, dimensions,
       grid.scale.setScalar(size * 2); grid.position.set(w / 2, d / 2, -.02); axes.scale.setScalar(size * .2);
       light.position.set(size, -size, size * 3);
       controls.maxDistance = size * 20; controls.minDistance = size * .01; camera.far = size * 100;
-      appearance(); resize(); if (!geometry) fit();
+      // A view framed for the previous box shows a new one cropped or tiny, so frame it again.
+      appearance(); resize(); fit();
     };
     updates.current = {
       instances, dimensions: updateDimensions, appearance,

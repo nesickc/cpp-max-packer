@@ -517,3 +517,22 @@ it('fills the box from a preset and keeps the dimensions editable', async () => 
   fireEvent.change(screen.getByLabelText('Depth'), {target:{value:'340'}});
   expect(preset.value).toBe('Nova Post 10 kg');
 });
+it('rounds the dimensions of the part and drops the start hint once an operation has run', async () => {
+  const fixture = fixtures.find(f => f.kind === 'results' && f.schema_valid && f.semantic_valid)!;
+  const report = structuredClone((fixture.value as unknown as Desktop.ResultSnapshot['document']).assets.object);
+  report.dimensions_mm = [78.0188980102539, 62.04118728637695, 28.3];
+  const hint = 'Import an STL, check its dimensions, then start packing.';
+  const state: Desktop.State = {desktop_version:1,session_id:'rounding',revision:1,
+    object:{id:'object',display_name:'Part.stl',report,preview:null},
+    draft_settings:structuredClone(defaultSettings),result:null,operation:null,last_error:null};
+  native.state.mockResolvedValue(state);
+  const view = render(<App/>);
+  expect(await screen.findByText('78.02 × 62.04 × 28.3 mm')).toBeTruthy();
+  expect(screen.getByText(hint)).toBeTruthy();
+  view.unmount();
+  native.state.mockResolvedValue({...state,
+    operation:{id:'open-1',kind:'open',phase:'finished',started_at:'2026-12-01T00:00:00Z',finished_at:'2026-12-01T00:00:01Z',result_id:null,detail:null}});
+  render(<App/>);
+  await screen.findByText('open · finished');
+  expect(screen.queryByText(hint)).toBeNull();
+});

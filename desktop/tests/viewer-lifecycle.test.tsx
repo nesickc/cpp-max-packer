@@ -138,6 +138,8 @@ describe('UI-02/UI-03 / AT-15 persistent viewer (device adapter, real PLY and co
     const source = JSON.stringify(props.placements);
     const camera = device.render.mock.lastCall![1] as Camera; const position = camera.position.clone();
     const moved = { ...pose, translation_mm: [15,5,5] as [number,number,number] };
+    view.rerender(<Viewer {...props} placements={[moved]} selected="cube-1" onSelect={vi.fn()} />); drain();
+    expect(camera.position.distanceTo(position)).toBeLessThan(1e-9);
     view.rerender(<Viewer {...props} placements={[moved]} selected="cube-1" dimensions={[50,40,40]} onSelect={vi.fn()} />); drain();
     const matrix = new Matrix4(); visibleMesh()!.getMatrixAt(0, matrix);
     expect(matrix.elements[12]).toBe(15); expect(visibleMesh()!.geometry).toBe(geometry);
@@ -146,7 +148,8 @@ describe('UI-02/UI-03 / AT-15 persistent viewer (device adapter, real PLY and co
     const scene = device.render.mock.lastCall![0] as Scene;
     const box = scene.children.find(child => child instanceof Mesh && child.material instanceof MeshBasicMaterial) as Mesh;
     expect(new Box3().setFromObject(box).max.toArray()).toEqual([50,40,40]);
-    expect(camera.position.distanceTo(position)).toBeLessThan(1e-9);
+    // A new box is framed again: the camera looks at its centre from the fitted distance.
+    expect(camera.position.distanceTo(position.clone().set(25 + 50 * 1.7, 20 - 50 * 2.1, 20 + 50 * 1.5))).toBeLessThan(1e-6);
     fireEvent.change(screen.getByLabelText('Clipping height'), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText('Container transparency'), { target: { value: '25' } }); drain();
     const material = visibleMesh()!.material as import('three').MeshStandardMaterial;

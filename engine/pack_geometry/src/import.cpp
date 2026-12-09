@@ -161,7 +161,9 @@ std::variant<ParsedMesh, ImportFailure> parse_ascii(std::span<const std::byte> b
 
     while (next(input, word)) {
         if (word != "solid") {
-            return input_failure("MALFORMED_ASCII", "ASCII STL must begin each section with solid.");
+            return input_failure("MALFORMED_ASCII",
+                                 saw_solid ? "ASCII STL must begin each section with solid."
+                                           : "Not an STL: the file is neither a binary STL nor text beginning with solid.");
         }
         saw_solid = true;
         std::string ignored;
@@ -234,6 +236,20 @@ std::variant<ParsedMesh, ImportFailure> parse(std::span<const std::byte> bytes, 
             }
             return parse_binary(bytes, count, control);
         }
+    }
+    // Text has no NUL bytes; a binary STL has them in its count, floats and attribute
+    // words. One whose size is not what its header declares is named as such instead of
+    // being read as text.
+    const auto head = bytes.first(std::min<std::size_t>(bytes.size(), 1024));
+    if (std::find(head.begin(), head.end(), std::byte{0}) != head.end()) {
+        if (bytes.size() < 84) {
+            return input_failure("TRUNCATED_STL", "Binary STL is shorter than its 84-byte header.");
+        }
+        const std::uint64_t declared = read_u32(bytes, 80);
+        return input_failure("TRUNCATED_STL",
+                             "Binary STL declares " + std::to_string(declared) + " triangles (" +
+                                 std::to_string(84ULL + 50ULL * declared) + " bytes) but the file has " +
+                                 std::to_string(bytes.size()) + " bytes: it is truncated or damaged.");
     }
     return parse_ascii(bytes, limits, control);
 }

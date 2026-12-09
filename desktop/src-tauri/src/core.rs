@@ -1889,11 +1889,12 @@ impl Core {
     pub fn open_path(&self, path: &Path) -> Outcome<Receipt> {
         security::regular_file(path)?;
         let path = path.to_path_buf();
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        // A project does not record the STL's file name, so name the part by its project
+        // instead of showing the project's file name as if it were the part's.
+        let name = format!(
+            "Part from {}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
         let (receipt, root) = self.begin("open", None)?;
         self.spawn(&receipt, move |core, op| {
             let extracted = root.join("extracted"); fs::create_dir(&extracted).map_err(|e| error("FILE_ACCESS", e.to_string()))?;

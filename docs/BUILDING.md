@@ -102,8 +102,8 @@ is not on `PATH`.
 `-Mode Installer` builds `bin/release`, then the Tauri bundler packs it into an unsigned
 NSIS setup that embeds the offline WebView2 installer, so installing does not download
 WebView2. The setup installs for the current user into `%LOCALAPPDATA%\SpectraPack`.
-On first use the bundler downloads NSIS and the WebView2 installer (about 215 MB) into
-`%LOCALAPPDATA%\tauri`; the setup is about 212 MiB. CI uploads it as the
+On first use the bundler downloads NSIS and the WebView2 installer (281 MiB in December
+2026) into `%LOCALAPPDATA%\tauri`; the setup is about 288 MiB. CI uploads it as the
 `spectrapack-setup` artifact.
 
 `-Mode Dev` starts the Tauri development window after staging; `-Mode Test -TestStlPath <file>`
