@@ -158,10 +158,13 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
     hiding, clipping, the three views, Save As to a Cyrillic path, Open of a moved copy,
     and JSON, checked STL and PNG export. Altered, overlapping and truncated projects and
     broken STLs are refused and the result stays. The app had no network connection at
-    either check and ships no library beside its two programs. The scoreboard is recorded. *Still open:* the same
-    journey on a clean, offline Windows 11 (this laptop has WebView2 and is online, and
-    the setup ran inside another app's private storage), drag and drop, and keyboard use.
-    Scripts and artifacts: `.local/release-run/`.
+    either check and ships no library beside its two programs. The scoreboard is recorded.
+    The small faults it found are fixed: dimensions are rounded, the line under the viewer
+    no longer repeats the start hint, a cut-off binary STL is named as one, the box is
+    framed again when it changes, and untracked files no longer mark the build `-dirty`.
+    *Still open:* the same journey on a clean, offline Windows 11 (this laptop has WebView2
+    and is online, and the setup ran inside another app's private storage), drag and
+    drop, and keyboard use. Scripts and artifacts: `.local/release-run/`.
 
 ## Known problems
 
@@ -194,13 +197,7 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    finds 325 (1 mm) and 440 (zero clearance) against the 435 and 450 of the later phases,
    because the validator is too slow on this mesh for tightening
    (see [ALGORITHM.md](../docs/ALGORITHM.md)).
-10. Small faults the release run found in the desktop: the part's dimensions show all
-    their digits (78.0188980102539 mm); the status line under the viewer keeps "Import an
-    STL, check its dimensions, then start packing." after a search, an open or a failed
-    operation; a truncated binary STL is refused as "ASCII STL must begin each section
-    with solid"; an opened project shows the project file's name as the part's name; the
-    camera is not refitted when the box changes; and the engine reports its commit as
-    `-dirty` when the checkout only has untracked files (the local models), so a release
-    must be built from a clean checkout.
+10. A project does not record the STL's file name, so an opened project names its part
+    "Part from <project file>". Keeping the name needs a change to the project format.
 
 See [ALGORITHM.md](../docs/ALGORITHM.md) and [BUILDING.md](../docs/BUILDING.md).
