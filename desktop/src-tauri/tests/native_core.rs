@@ -861,6 +861,8 @@ fn replacement_keeps_settings_and_invalidates_old_asset_results_only_on_success(
     assert!(core.state().draft_settings.is_none());assert!(core.state().object.is_none());
     core.open_path(&saved).unwrap();let opened=wait(&core);
     assert!(opened.last_error.is_none(),"{opened:?}");assert_eq!(opened.draft_settings,Some(request));
+    // The project file's name is not shown as if it were the part's.
+    assert_eq!(opened.object.unwrap()["display_name"],"Part from saved.spectrapack");
 }
 
 fn seam_fixture(path:&std::path::Path) {

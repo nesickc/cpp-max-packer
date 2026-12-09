@@ -61,7 +61,9 @@ execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR
 if(NOT SPECTRAPACK_GIT_RESULT EQUAL 0)
   set(SPECTRAPACK_ENGINE_COMMIT "unavailable")
 else()
-  execute_process(COMMAND git status --porcelain --untracked-files=normal
+  # Untracked files do not mark the build: every source is listed in a tracked
+  # CMakeLists.txt, so a file git does not know (a local model) cannot enter it.
+  execute_process(COMMAND git status --porcelain --untracked-files=no
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     OUTPUT_VARIABLE SPECTRAPACK_GIT_CHANGES OUTPUT_STRIP_TRAILING_WHITESPACE
     RESULT_VARIABLE SPECTRAPACK_GIT_STATUS_RESULT ERROR_QUIET)

@@ -60,6 +60,8 @@ export function continueBlocker(settings: Desktop.Settings, result: Desktop.Resu
   const locked = (s: Desktop.Settings) => JSON.stringify([s.box_dimensions_mm, s.box_tolerance_mm ?? 0, s.clearance_mm.pair, s.clearance_mm.wall, s.orientation]);
   return locked(settings) === locked(snapshotSettings(result)) ? null : 'Continue keeps the result\'s box, tolerance, clearances and rotations. Restore them to continue, or Start a new search.';
 }
+// A length for display: hundredths of a millimetre, without trailing zeros.
+export const millimetres = (value: number) => String(Number(value.toFixed(2)));
 // The validated interior: each nominal dimension plus the allowed tolerance.
 export function effectiveDimensions(settings: Desktop.Settings): [number, number, number] {
   const tolerance = Number.isFinite(settings.box_tolerance_mm) && settings.box_tolerance_mm! > 0 ? settings.box_tolerance_mm! : 0;

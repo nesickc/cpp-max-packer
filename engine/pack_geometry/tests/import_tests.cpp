@@ -97,6 +97,28 @@ TEST_CASE("AT-03 keeps container minimum source frame and rejects malformed or n
   auto bad=geo::inspect_stl(ascii("solid x\nfacet normal 0 0 0\nouter loop\nvertex nan 0 0\n"), {geo::AssetRole::object,geo::Units::mm}); REQUIRE(std::holds_alternative<geo::ImportFailure>(bad)); CHECK(std::get<geo::ImportFailure>(bad).reason=="NONFINITE_COORDINATE");
   auto scale=geo::inspect_stl(triangle_ascii(), {geo::AssetRole::object,geo::Units::custom,0}); REQUIRE(std::holds_alternative<geo::ImportFailure>(scale)); CHECK(std::get<geo::ImportFailure>(scale).reason=="INVALID_SCALE");
 }
+TEST_CASE("AT-03 names a cut-off binary STL and a file that is no STL", "[import][AT-03]") {
+  for (const bool solid_header : {false, true}) {
+    auto bytes = binary_triangle(solid_header);
+    bytes.resize(bytes.size() - 20);
+    const auto cut = geo::inspect_stl(bytes, {geo::AssetRole::object, geo::Units::mm});
+    REQUIRE(std::holds_alternative<geo::ImportFailure>(cut));
+    const auto& failure = std::get<geo::ImportFailure>(cut);
+    CHECK(failure.code == "INVALID_STL");
+    CHECK(failure.reason == "TRUNCATED_STL");
+    CHECK(failure.message == "Binary STL declares 1 triangles (134 bytes) but the file has 114 bytes: it is truncated or damaged.");
+  }
+  auto header_only = binary_triangle();
+  header_only.resize(40);
+  const auto shorter = geo::inspect_stl(header_only, {geo::AssetRole::object, geo::Units::mm});
+  REQUIRE(std::holds_alternative<geo::ImportFailure>(shorter));
+  CHECK(std::get<geo::ImportFailure>(shorter).reason == "TRUNCATED_STL");
+
+  const auto text = geo::inspect_stl(ascii("this is not a model\n"), {geo::AssetRole::object, geo::Units::mm});
+  REQUIRE(std::holds_alternative<geo::ImportFailure>(text));
+  CHECK(std::get<geo::ImportFailure>(text).reason == "MALFORMED_ASCII");
+  CHECK(std::get<geo::ImportFailure>(text).message.starts_with("Not an STL"));
+}
 TEST_CASE("AT-03 public import preserves the container source anchor", "[import][AT-03]") {
   const auto bytes = cube_ascii(false, false, {10, 10, 10}, {12, 12, 12});
   const auto outcome = geo::inspect_stl(bytes, {geo::AssetRole::container, geo::Units::mm});
