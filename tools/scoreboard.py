@@ -67,8 +67,13 @@ CASES.update({
     'yasya-wall0': ('rc/items/Yasya-250_V6.stl', (400, 240, 200), 1.0, 0.0, 2.0, 60, 74, 74),
     'bunny':       ('rc/items/bunny.stl', (400, 340, 285), 0.0, 0.0, 2.0, 60, 46, 47),
     'benchy':      ('rc/items/3DBenchy.stl', (240, 170, 90), 0.0, 0.0, 2.0, 60, 46, 47),
+    # A 4 mm ribbed plate that fills 3% of its bounds: 64 copies come from the slab
+    # lattice and the rest from gap filling between its layers. Packed as its
+    # envelope and as the exact mesh.
+    'leg':         ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 80, 83),
+    'leg-exact':   ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 85, 87),
 })
-ENVELOPE_CASES = {'yasya-0', 'yasya-1', 'yasya-wall0', 'bunny', 'benchy'}
+ENVELOPE_CASES = {'yasya-0', 'yasya-1', 'yasya-wall0', 'bunny', 'benchy', 'leg'}
 
 
 def write_binary_stl(path, triangles):
