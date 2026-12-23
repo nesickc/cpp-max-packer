@@ -223,31 +223,60 @@ deadline and Stop bound the pass. Interval filling remains
 conservative and axis-wise motion can stop in a local minimum; this is not a
 claim that all remaining gaps are removable.
 
-After the sweeps, FFT gap filling inserts single copies in any permitted rotation.
-It rasterizes the container and every placed copy (dilated by the pair clearance)
-once on the run's pitch. The pitch is never finer than about 40^3 cells across the
-part's bounds, and coarsens when the grid, one translation mask per rotation and the
-FFT buffers would exceed the memory allowance; rasters and offsets are reused
-between the fills of one compaction pass. One box-scale
-correlation per rotation marks every translation clear of walls and copies. The
-lowest free translation (Z, then Y, then X of the kernel's bottom cell) is proposed
-and validated incrementally; a rejection clears only that translation. An
-accepted copy clears the translations its field blocks, from cached offsets that
-depend only on the two rotations: for cube rotations the lattice maps onto itself,
-so the offsets for rotations A and B are A applied to those for the identity and
-A^T B, and at most 24 small correlations serve every pair.
-Fields are conservative proposals: the native validator decides every insertion.
+After the sweeps, gap filling inserts single copies in any permitted rotation.
+It draws the walls and every placed copy (grown by the pair clearance) into one
+grid of the box: the cells a copy's surface may reach, by an exact triangle/cell
+test with the cells a millionth larger, and the cells that surface encloses, by
+flooding the outside. Each rotation of the part is drawn the same way, with its
+low corner just inside a cell so that it can sit against a wall, and kept as a
+list of cells, surface first, in a fixed scattered order. A translation is free
+when none of those cells is blocked; a blocked one is usually given up after a
+few cells. Every rotation walks its translations from the bottom up (Z, then Y,
+then X) to its first free one, on all threads, and the lowest across rotations is
+proposed and validated incrementally. A rejection moves that rotation on by one
+translation; an accepted copy is drawn into the grid and every rotation looks at
+its translation again. Rotations that give the same cells are scanned once.
+
+The grid's pitch is the run's pitch, or about 40^3 cells across the part's bounds
+if that is coarser, and no coarser than a quarter of the part's thickness (twice
+its volume over its surface area, the thickness of a plate). Bounds alone are a
+poor guide for a thin part: a 4 mm ribbed plate that fills 3 % of its bounds got
+2.4 mm cells, which roughly double the plate, and copies that fit between its
+lattice layers were never proposed. The pitch coarsens while the grids would
+exceed the memory allowance or the walk would have more than 2^27 translations.
+A test per translation is what makes the fine grid affordable: one FFT correlation
+of that box at 1 mm would pad to about 60 million cells per rotation.
+Cells are conservative proposals: the native validator decides every insertion.
 
 The exact-contact L-prism case stays at one copy: its unresolved contact verdicts
 are not bypassed by compaction.
 
-Slides and the refill that follows take at most half of the phase's time, also
-inside a whole-layout validation; inserting copies (next section) takes the rest.
+Slides take at most half of the phase's time, also inside a whole-layout
+validation; gap filling and inserting copies (next section) take the rest.
 Before, slides on a dense layout could use the whole budget: 660 spheres spent
 30 s in them without a change. They also end after 1.3 billion units of validator
 work (`kSlideValidationWork`): whole-layout
 trials on a heavy envelope take seconds each, and with only the time share the
 46th benchy came about 7 s later (the slides did 3.8 billion units in their half).
+A slide check cut short by that bound ends the slides only; the phase goes on.
+
+Gap filling and one-more-copy insertion alternate: copies moved aside for a new
+one can leave free places behind. When neither adds a copy and time remains, the
+fill asks for a grid half again as fine, up to three times, and stops when the
+pitch can no longer get finer. The ribbed plate (a local model, 400 x 240 x 200 mm
+box, 60 s) went from 69 to 83 copies as its envelope and from 67 to 87 as the
+exact mesh; the 64 of its lattice are unchanged.
+
+A result is published after one fresh validation of the whole layout, within the
+work bound of a single validation (1.3 billion units), while an added copy is
+checked against the rest only. The phase therefore counts what the whole check
+would take and keeps a copy only while that fits. Checks of added copies repeat
+the setup a whole check does once, so their sum counts too much; when it reaches
+the bound the whole check is run and its figure used. When that fails, the phase
+ends as a resource limit with the last layout that fits. Heavy exact meshes get
+there: 442 copies of pryanik_2 (435 before the finer fill) take 0.7 billion
+units, a run that kept 445 could not be published, and 81 exact ribbed plates
+take 1.1 billion. Envelopes are far below it.
 
 ## One more copy
 
@@ -403,8 +432,9 @@ tightening check runs out of its third of a second.
 
 ## Conservative fields and FFT correlation
 
-Two phases use fields: layered double lattices (pair no-fit maps) and gap filling
-(free translations in the box). Both follow the same rules.
+Layered double lattices read pair no-fit maps made by FFT correlation of
+conservative fields. (Gap filling draws its own cells and tests translations
+directly; see Compaction.)
 
 - One physical voxel pitch and a common world grid per field set. The object and
   the container are never normalized into unrelated voxel scales.
@@ -444,7 +474,7 @@ with a deadline, in a box:
     validate improving layered double lattices
     validate improving residual-block proposals (depths 1-3)
     validate improving interlocking rows of one rotation, then of a rotation and its twin
-    compact, FFT-gap-fill, then grow in one more copy while one fits and time remains
+    compact, then fill gaps and grow in one more copy in turn while either adds one
 return the highest validated count with the actual termination reason
 ```
 

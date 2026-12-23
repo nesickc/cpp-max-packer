@@ -474,6 +474,45 @@ TEST_CASE("Gap filling keeps asymmetric proposals clear across cube rotations", 
     CHECK(geo::revalidate(accepted).validated_solution);
 }
 
+TEST_CASE("Gap filling resolves the gap between the plates of a thin part", "[solver][gap-fill]")
+{
+    // Two 1 mm plates held 1.5 mm apart. A second copy fits only with one of its
+    // plates in that gap, which cells of the 1 mm run pitch are too coarse to show.
+    auto mesh = geo::test_support::cuboid({ 0, 0, 0 }, { 20, 20, 1 });
+    geo::test_support::append_cuboid(mesh, { 0, 0, 2.5 }, { 20, 20, 3.5 });
+    geo::Constraints constraints;
+    constraints.orientations.mode = geo::OrientationMode::fixed;
+    const auto context = std::get<std::shared_ptr<const geo::ValidationContext>>(
+        geo::make_validation_context(geo::test_support::accepted(mesh, geo::AssetRole::object),
+                                     geo::BoxDimensions { 20.4, 20.4, 5.2 }, constraints));
+    const auto low = context->object()->bounds_mm().min;
+    auto accepted = geo::validate(context, std::get<std::shared_ptr<const geo::Candidate>>(geo::make_candidate(
+                                               context, { { "first", { .1 - low[0], .1 - low[1], .1 - low[2] },
+                                                            { 0, 0, 0, 1 } } })))
+                        .validated_solution;
+    REQUIRE(accepted);
+    sol::detail::GapFillRequest request;
+    request.pitch_mm = 1;
+    request.max_working_bytes = 256ULL << 20;
+    request.capacity = 8;
+    const std::vector<geo::Quaternion> rotations { { 0, 0, 0, 1 } };
+    const auto stats =
+        sol::detail::fill_gaps(*context, accepted->copies(), rotations, request, {}, [&](const geo::CopyPose& pose) {
+        auto copies = accepted->copies();
+        copies.push_back(pose);
+        const auto checked = geo::validate_incremental(
+            accepted, std::get<std::shared_ptr<const geo::Candidate>>(geo::make_candidate(context, copies)));
+        if (!checked.validated_solution) {
+            return sol::detail::GapVerdict::rejected;
+        }
+        accepted = checked.validated_solution;
+        return sol::detail::GapVerdict::accepted;
+    });
+    INFO(stats.outcome << " pitch=" << stats.pitch_mm << " proposals=" << stats.proposals);
+    CHECK(accepted->copies().size() == 2);
+    CHECK(geo::revalidate(accepted).validated_solution);
+}
+
 #include "../src/slab_lattice.hpp"
 
 namespace {

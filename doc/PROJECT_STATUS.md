@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-01. Details belong in PRs and `.local/` logs.
+Updated 2026-12-11. Details belong in PRs and `.local/` logs.
 
 ## What works
 
@@ -31,7 +31,7 @@ Release, eight threads; 10-second analytic and 60-second STL budgets; Pryanik in
 | cube64 | 64 | 64 | 64 |
 | lprism2 | 1 | 1 | 2 |
 | lprism-gap (0.125/0.125 mm) | **2** | 2 | 2 |
-| pryanik2 (1/1 mm) | **435** | 425 | 426 |
+| pryanik2 (1/1 mm) | **442** | 425 | 426 |
 | pryanik2-0 (0/1 mm) | **450** (447 beside other jobs) | 416 | 416 |
 | ulamok | 36 | 36 | 36 |
 | lprism-01 (0.1/0.1 mm, 0.05 mm slack) | 2 | 2 | 2 |
@@ -43,6 +43,7 @@ Release, eight threads; 10-second analytic and 60-second STL budgets; Pryanik in
 | yasya-0, -1, -wall0 (envelope, 400 x 240 x 200 mm) | **74**, 74, 74 | 74 | 74 |
 | bunny (envelope, 400 x 340 x 285 mm, local model) | **47** (48 at 58 s on a quiet machine) | 46 | 47 |
 | benchy (envelope, 240 x 170 x 90 mm, local model) | **47** | 46 | 47 |
+| leg, leg-exact (ribbed 4 mm plate, 400 x 240 x 200 mm, local model) | **83**, **87** (69, 67 before) | 80, 85 | 83, 87 |
 
 ## Current goal: Core v1.0
 
@@ -92,6 +93,12 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    have no slack for it. The five-tile case at 0.1 mm needed validator v8, which
    proves a pair clearance for turned copies (4 to 5); ten tiles stay at 9.
    (c) is untried.
+   (d) Finer gap filling (11 December). A thin part's fill grid comes from its thickness
+   instead of its bounds, free places are found by walking translations on one grid of
+   the box, and filling alternates with (b) until neither adds a copy. A ribbed 4 mm
+   plate that left a 5 kg box looking half empty goes from 69 to 83 copies (envelope)
+   and 67 to 87 (exact mesh); pryanik2 from 435 to 442. Its lattice still gives 64 of
+   them: a denser start for such parts is the next step.
 
 **Robustness**
 
@@ -199,5 +206,10 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    (see [ALGORITHM.md](../docs/ALGORITHM.md)).
 10. A project does not record the STL's file name, so an opened project names its part
     "Part from <project file>". Keeping the name needs a change to the project format.
+11. A published layout must pass one fresh validation within 1.3 billion units of work.
+    Heavy exact meshes reach it before the box is full (pryanik_2 past about 442 copies,
+    the exact ribbed plate near 100); the search then ends as a resource limit with the
+    last layout that fits. Envelopes are far below it. Raising the bound also affects
+    Open and Continue, which re-validate with it.
 
 See [ALGORITHM.md](../docs/ALGORITHM.md) and [BUILDING.md](../docs/BUILDING.md).
