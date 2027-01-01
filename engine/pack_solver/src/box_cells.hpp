@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -106,24 +108,55 @@ std::string_view draw_box(const geometry::ValidationContext& context,
                           std::span<const geometry::Quaternion> rotations, const GapFillRequest& request,
                           std::uint32_t grids, const RunControl& control, BoxCells& box);
 
+// Runs `work(worker)` on `threads` threads, this one included, and rethrows the first
+// exception any of them met once all have ended. `failed` runs when one is met, to
+// tell the others to end early.
+template <class Work, class Failed>
+void run_threads(std::size_t threads, const Work& work, const Failed& failed)
+{
+    std::exception_ptr error;
+    std::mutex mutex;
+    const auto guarded = [&](std::size_t worker) noexcept {
+        try {
+            work(worker);
+        }
+        catch (...) {
+            const std::lock_guard lock(mutex);
+            error = error ? error : std::current_exception();
+            failed();
+        }
+    };
+    {
+        std::vector<std::jthread> others;
+        try {
+            for (std::size_t worker = 1; worker < threads; ++worker) {
+                others.emplace_back(guarded, worker);
+            }
+        }
+        catch (...) {
+            const std::lock_guard lock(mutex);
+            error = error ? error : std::current_exception();
+            failed();
+        }
+        guarded(0);
+    }
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
 // Runs `work(job)` for every job on up to `threads` threads.
 template <class Work>
 void run_jobs(std::uint32_t threads, std::size_t jobs, const Work& work)
 {
     std::atomic<std::size_t> next { 0 };
-    const auto loop = [&] {
+    run_threads(std::min<std::size_t>(threads, jobs),
+                [&](std::size_t) {
         for (auto job = next.fetch_add(1); job < jobs; job = next.fetch_add(1)) {
             work(job);
         }
-    };
-    std::vector<std::thread> others;
-    for (std::size_t worker = 1; worker < std::min<std::size_t>(threads, jobs); ++worker) {
-        others.emplace_back(loop);
-    }
-    loop();
-    for (auto& other : others) {
-        other.join();
-    }
+    },
+                [&] { next.store(jobs); });
 }
 
 }  // namespace spectrapack::solver::detail

@@ -872,12 +872,13 @@ TEST_CASE("Repacking undoes a placement that blocks the box", "[solver][repack]"
     sol::RunControl control;
     control.deadline = control.now() + std::chrono::seconds(20);
 
+    sol::detail::RepackStats stats;
+
     SECTION("the better layout is offered and validates")
     {
         auto layout = blocked;
         std::shared_ptr<const geo::ValidatedSolution> accepted;
-        const auto stats = sol::detail::repack(*context, layout, rotations, request, 0, control,
-                                               [&](const std::vector<geo::CopyPose>& proposal) {
+        const auto accept = [&](const std::vector<geo::CopyPose>& proposal) {
             const auto checked = geo::validate(
                 context, std::get<std::shared_ptr<const geo::Candidate>>(geo::make_candidate(context, proposal)));
             if (!checked.validated_solution) {
@@ -885,7 +886,8 @@ TEST_CASE("Repacking undoes a placement that blocks the box", "[solver][repack]"
             }
             accepted = checked.validated_solution;
             return sol::detail::CompactionVerdict::accepted;
-        });
+        };
+        sol::detail::repack(*context, layout, rotations, request, 0, control, accept, stats);
         INFO(stats.outcome << " trials=" << stats.trials << " proposals=" << stats.proposals);
         CHECK(layout.size() == 3);
         REQUIRE(accepted);
@@ -895,14 +897,32 @@ TEST_CASE("Repacking undoes a placement that blocks the box", "[solver][repack]"
     {
         auto layout = blocked;
         std::size_t offered = 0;
-        sol::detail::repack(*context, layout, rotations, request, 0, control,
-                            [&](const std::vector<geo::CopyPose>& proposal) {
+        const auto reject = [&](const std::vector<geo::CopyPose>& proposal) {
             offered = std::max(offered, proposal.size());
             return sol::detail::CompactionVerdict::rejected;
-        });
+        };
+        sol::detail::repack(*context, layout, rotations, request, 0, control, reject, stats);
         CHECK(offered > 1);
         REQUIRE(layout.size() == 1);
         CHECK(layout.front().copy_id == "middle");
         CHECK(layout.front().translation_mm == blocked.front().translation_mm);
+    }
+    SECTION("an exception on any thread reaches the caller")
+    {
+        auto layout = blocked;
+        const auto fail = [](const std::vector<geo::CopyPose>&) -> sol::detail::CompactionVerdict {
+            throw std::bad_alloc();
+        };
+        CHECK_THROWS_AS(sol::detail::repack(*context, layout, rotations, request, 0, control, fail, stats),
+                        std::bad_alloc);
+    }
+    SECTION("too little memory declines and claims none")
+    {
+        auto layout = blocked;
+        request.max_working_bytes = 1'500'000;
+        sol::detail::repack(*context, layout, rotations, request, 0, control, {}, stats);
+        INFO(stats.outcome);
+        CHECK(stats.working_bytes_peak <= request.max_working_bytes);
+        CHECK(layout.size() == 1);
     }
 }

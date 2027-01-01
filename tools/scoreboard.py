@@ -68,10 +68,10 @@ CASES.update({
     'bunny':       ('rc/items/bunny.stl', (400, 340, 285), 0.0, 0.0, 2.0, 60, 46, 47),
     'benchy':      ('rc/items/3DBenchy.stl', (240, 170, 90), 0.0, 0.0, 2.0, 60, 46, 47),
     # A 4 mm ribbed plate that fills 3% of its bounds: 64 copies come from the slab
-    # lattice and the rest from gap filling between its layers. Packed as its
+    # lattice and the rest from gap filling and repacking. Packed as its
     # envelope and as the exact mesh.
-    'leg':         ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 80, 83),
-    'leg-exact':   ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 85, 87),
+    'leg':         ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 90, 99),
+    'leg-exact':   ('rc/items/drone_leg.STL', (400, 240, 200), 0.0, 0.0, 2.0, 60, 90, 96),
 })
 ENVELOPE_CASES = {'yasya-0', 'yasya-1', 'yasya-wall0', 'bunny', 'benchy', 'leg'}
 

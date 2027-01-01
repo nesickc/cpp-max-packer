@@ -25,9 +25,11 @@ struct RepackStats {
 // accepted layout on return. Gives up when no copy was gained for a quarter of the
 // time there was at the last gain, or in many trials for every copy. `round`
 // varies the random choices between calls.
-RepackStats repack(const geometry::ValidationContext& context, std::vector<geometry::CopyPose>& layout,
-                   std::span<const geometry::Quaternion> rotations, const GapFillRequest& request,
-                   std::uint64_t round, const RunControl& control,
-                   const std::function<CompactionVerdict(const std::vector<geometry::CopyPose>&)>& accept);
+// `stats.working_bytes_peak` is what it holds while `accept` runs.
+void repack(const geometry::ValidationContext& context, std::vector<geometry::CopyPose>& layout,
+            std::span<const geometry::Quaternion> rotations, const GapFillRequest& request, std::uint64_t round,
+            const RunControl& control,
+            const std::function<CompactionVerdict(const std::vector<geometry::CopyPose>&)>& accept,
+            RepackStats& stats);
 
 }  // namespace spectrapack::solver::detail

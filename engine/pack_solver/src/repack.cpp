@@ -6,7 +6,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -72,21 +71,22 @@ Copy placed_copy(const Grid& box, const Grid& drawn, geometry::CopyPose pose)
 
 }  // namespace
 
-RepackStats repack(const geometry::ValidationContext& context, std::vector<geometry::CopyPose>& layout,
-                   std::span<const geometry::Quaternion> rotations, const GapFillRequest& request,
-                   std::uint64_t round, const RunControl& control,
-                   const std::function<CompactionVerdict(const std::vector<geometry::CopyPose>&)>& accept)
+void repack(const geometry::ValidationContext& context, std::vector<geometry::CopyPose>& layout,
+            std::span<const geometry::Quaternion> rotations, const GapFillRequest& request, std::uint64_t round,
+            const RunControl& control,
+            const std::function<CompactionVerdict(const std::vector<geometry::CopyPose>&)>& accept,
+            RepackStats& stats)
 {
-    RepackStats stats;
+    stats = {};
     const std::uint32_t threads = std::max<std::uint32_t>(1, request.threads);
     if (layout.empty() || layout.size() >= request.capacity) {
         stats.outcome = "REPACK_UNAVAILABLE";
-        return stats;
+        return;
     }
     BoxCells box;
     if (const auto failure = draw_box(context, rotations, request, threads + 1, control, box); !failure.empty()) {
         stats.outcome = failure;
-        return stats;
+        return;
     }
     stats.pitch_mm = box.pitch;
     stats.working_bytes_peak = box.working_bytes;
@@ -108,21 +108,26 @@ RepackStats repack(const geometry::ValidationContext& context, std::vector<geome
     });
     if (control.poll() != runtime::StopCause::none) {
         stats.outcome = "REPACK_INTERRUPTED";
-        return stats;
+        return;
     }
+    // The cells of every copy, of the copies each thread tries in its hole, and of
+    // the part in each rotation.
     std::unordered_set<std::string> ids;
-    std::uint64_t largest = 0;
+    std::uint64_t working = box.working_bytes, largest = 0;
     for (const auto& copy : shared) {
         ids.insert(copy->pose.copy_id);
-        stats.working_bytes_peak += copy->cells.capacity() * sizeof(std::uint32_t);
+        working += copy->cells.capacity() * sizeof(std::uint32_t);
         largest = std::max<std::uint64_t>(largest, copy->cells.size() * sizeof(std::uint32_t));
     }
-    // Trials hold a second set of cells for the copies they try.
-    stats.working_bytes_peak += largest * 64 * threads;
-    if (stats.working_bytes_peak > request.max_working_bytes) {
-        stats.outcome = "REPACK_MEMORY";
-        return stats;
+    for (const auto& grid : grown) {
+        working += grid.cells.capacity();
     }
+    working += largest * 2 * kHole * threads;
+    if (working > request.max_working_bytes) {
+        stats.outcome = "REPACK_MEMORY";
+        return;
+    }
+    stats.working_bytes_peak = working;
 
     std::mutex mutex;  // guards everything down to `serial`
     Layout best = shared;
@@ -396,19 +401,11 @@ RepackStats repack(const geometry::ValidationContext& context, std::vector<geome
             }
         }
     };
-    std::vector<std::thread> others;
-    for (std::size_t worker = 1; worker < threads; ++worker) {
-        others.emplace_back(work, worker);
-    }
-    work(0);
-    for (auto& other : others) {
-        other.join();
-    }
+    run_threads(threads, work, [&] { halt.store(true); });
     stats.trials = trials.load();
     stats.outcome = halt.load()                                      ? "REPACK_STOPPED"
                     : control.poll() != runtime::StopCause::none ? "REPACK_INTERRUPTED"
                                                                  : "REPACK_EXHAUSTED";
-    return stats;
 }
 
 }  // namespace spectrapack::solver::detail

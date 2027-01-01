@@ -1120,17 +1120,21 @@ BaselineOutcome run_aabb_baseline_impl(
             }
             auto layout = accepted->copies();
             if (fill_pitch > 0) {
-                const auto repacked =
-                    detail::repack(*context, layout, seeds, cells_request(finer), round, control,
-                                   [&](const std::vector<geometry::CopyPose>& proposal) {
+                detail::RepackStats repacked;
+                const auto outside = live;
+                const auto weigh = [&](const std::vector<geometry::CopyPose>& proposal) {
+                    // The checks get the memory that repacking leaves.
+                    live = outside + repacked.working_bytes_peak;
                     const auto verdict = improve(proposal);
+                    live = outside;
                     // Another arrangement of as many copies can take less time to check.
                     if (sealed && boundary(control) == Boundary::none) {
                         sealed = false;
                         return detail::CompactionVerdict::rejected;
                     }
                     return verdict;
-                });
+                };
+                detail::repack(*context, layout, seeds, cells_request(finer), round, control, weigh, repacked);
                 auto repack_live = live;
                 if (!checked_add(repack_live, repacked.working_bytes_peak) ||
                     !update_peak(out.stats, repack_live, limits)) {
