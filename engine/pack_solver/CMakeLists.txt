@@ -3,7 +3,9 @@ add_library(pack_solver STATIC
   src/baseline.cpp
   src/orientations.cpp
   src/spectral.cpp
+  src/box_cells.cpp
   src/gap_fill.cpp
+  src/repack.cpp
   src/slab_lattice.cpp
   src/insert_relax.cpp
 )

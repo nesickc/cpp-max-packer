@@ -605,9 +605,14 @@ spectrapack::cli::SolveOutcome spectrapack::cli::solve(SolveRequest request, con
     std::optional<Continuation> continued;
     if (request.continue_from) {
         control.phase(spectrapack::runtime::Phase::validating);
+        // The same time as the final check of a saved result, also when the budget
+        // covers the search only and the run has no deadline yet.
+        auto checking = control;
+        const auto last = control.now() + std::chrono::seconds(30);
+        checking.deadline = control.deadline ? std::min(*control.deadline, last) : last;
         auto loaded = load_continuation(*request.continue_from, settings,
                                         std::get<std::shared_ptr<const geo::ValidationContext>>(context_value),
-                                        *native_catalog, validation_limits, run_runtime.diagnostic_limits, control);
+                                        *native_catalog, validation_limits, run_runtime.diagnostic_limits, checking);
         if (const auto* error = std::get_if<io::Error>(&loaded)) {
             return fail(error->code, error->message, error->code.starts_with("CONTINUE_") ? 2 : 3, error->details);
         }

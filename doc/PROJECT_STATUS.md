@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-11. Details belong in PRs and `.local/` logs.
+Updated 2027-01-01. Details belong in PRs and `.local/` logs.
 
 ## What works
 
@@ -31,19 +31,19 @@ Release, eight threads; 10-second analytic and 60-second STL budgets; Pryanik in
 | cube64 | 64 | 64 | 64 |
 | lprism2 | 1 | 1 | 2 |
 | lprism-gap (0.125/0.125 mm) | **2** | 2 | 2 |
-| pryanik2 (1/1 mm) | **442** | 425 | 426 |
+| pryanik2 (1/1 mm) | **443** | 425 | 426 |
 | pryanik2-0 (0/1 mm) | **450** (447 beside other jobs) | 416 | 416 |
 | ulamok | 36 | 36 | 36 |
 | lprism-01 (0.1/0.1 mm, 0.05 mm slack) | 2 | 2 | 2 |
 | sphere14 (10 mm, 24.6 mm cube) | **14** | 14 | 14 |
-| sphere66 (10 mm, 40.6 mm cube) | 64 (66 once) | 64 | 66 |
+| sphere66 (10 mm, 40.6 mm cube) | **66** (64 in most runs before 11 December) | 64 | 66 |
 | sphere40-np (40 mm, 400 x 340 x 285 mm) | **660** | 660 | 690 |
-| tile5, tile10 (45° turns, 0.1/0.1 mm) | **5**, 9 | 5, 9 | 5, 10 |
-| tile5-0, tile10-0 (45° turns, 0/0.1 mm) | **5**, 9 | 5, 9 | 5, 10 |
+| tile5, tile10 (45° turns, 0.1/0.1 mm) | **5**, **10** | 5, 9 | 5, 10 |
+| tile5-0, tile10-0 (45° turns, 0/0.1 mm) | **5**, **10** | 5, 9 | 5, 10 |
 | yasya-0, -1, -wall0 (envelope, 400 x 240 x 200 mm) | **74**, 74, 74 | 74 | 74 |
 | bunny (envelope, 400 x 340 x 285 mm, local model) | **47** (48 at 58 s on a quiet machine) | 46 | 47 |
 | benchy (envelope, 240 x 170 x 90 mm, local model) | **47** | 46 | 47 |
-| leg, leg-exact (ribbed 4 mm plate, 400 x 240 x 200 mm, local model) | **83**, **87** (69, 67 before) | 80, 85 | 83, 87 |
+| leg, leg-exact (ribbed 4 mm plate, 400 x 240 x 200 mm, local model) | **99**, **96** (83, 87 before; the first varies from 95 to 99) | 90, 90 | 99, 96 |
 
 ## Current goal: Core v1.0
 
@@ -99,6 +99,13 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    plate that left a 5 kg box looking half empty goes from 69 to 83 copies (envelope)
    and 67 to 87 (exact mesh); pryanik2 from 435 to 442. Its lattice still gives 64 of
    them: a denser start for such parts is the next step.
+   (e) Repacking (1 January). The phases above never undid a placement. Now a few
+   neighbours are taken out, their hole is filled another way, and the result is kept when
+   it holds at least as many copies. The ribbed plate goes from 83 to 95-99 copies (envelope)
+   and 87 to 96 (exact mesh) in the same 60 s; compact parts and dense lattices gain
+   nothing. Checks are bounded by time instead of work, which the exact plate needed.
+   For later: keeping several layouts at once and scoring them, as a chess engine weighs
+   positions ([ALGORITHM.md](../docs/ALGORITHM.md), "a search tree of layouts").
 
 **Robustness**
 
@@ -206,10 +213,13 @@ Windows 10, and the `pack`/`validate`/`benchmark` and stdio surface.
    (see [ALGORITHM.md](../docs/ALGORITHM.md)).
 10. A project does not record the STL's file name, so an opened project names its part
     "Part from <project file>". Keeping the name needs a change to the project format.
-11. A published layout must pass one fresh validation within 1.3 billion units of work.
-    Heavy exact meshes reach it before the box is full (pryanik_2 past about 442 copies,
-    the exact ribbed plate near 100); the search then ends as a resource limit with the
-    last layout that fits. Envelopes are far below it. Raising the bound also affects
-    Open and Continue, which re-validate with it.
+11. A published layout must pass one fresh validation within 10 s, a third of the time
+    that saving allows. Heavy exact meshes near it (443 copies of pryanik_2 take over 5 s),
+    so a slower computer can end with fewer copies of them. Most pairs of a lattice repeat
+    the same relative pose, so checking each such pose once would remove most of that work.
+    Envelopes are far below the bound. `solve --stl` saves the STL within the same 30 s, too
+    short for large layouts; the desktop exports separately, without a limit.
+12. Bunny, Benchy and Yasya were not on the computer that measured repacking: their
+    counts above are from 28 November.
 
 See [ALGORITHM.md](../docs/ALGORITHM.md) and [BUILDING.md](../docs/BUILDING.md).

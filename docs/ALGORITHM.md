@@ -5,7 +5,7 @@ everything here is **tunable**: change weights, page sizes, catalogs, schedules 
 recovery behaviour freely when `python tools/scoreboard.py` shows an improvement and
 the validity rules in spec §5.3 and §6 still hold. Update this file with the change;
 no decision record is needed. This file began with spec v0.2 §6 and is updated
-through 2026-11-28. Historical rationale lives in
+through 2027-01-01. Historical rationale lives in
 `spec/decisions/` and `doc/T-*.md` (frozen).
 
 ## Desktop 45-degree orientations
@@ -260,27 +260,55 @@ trials on a heavy envelope take seconds each, and with only the time share the
 46th benchy came about 7 s later (the slides did 3.8 billion units in their half).
 A slide check cut short by that bound ends the slides only; the phase goes on.
 
-Gap filling and one-more-copy insertion alternate: copies moved aside for a new
-one can leave free places behind. When neither adds a copy and time remains, the
+Gap filling, repacking and one-more-copy insertion (next two sections) take turns:
+each can leave room for the others. When none adds a copy and time remains, the
 fill asks for a grid half again as fine, up to three times, and stops when the
 pitch can no longer get finer. The ribbed plate (a local model, 400 x 240 x 200 mm
 box, 60 s) went from 69 to 83 copies as its envelope and from 67 to 87 as the
 exact mesh; the 64 of its lattice are unchanged.
 
-A result is published after one fresh validation of the whole layout, within the
-work bound of a single validation (1.3 billion units), while an added copy is
-checked against the rest only. The phase therefore counts what the whole check
-would take and keeps a copy only while that fits. Checks of added copies repeat
-the setup a whole check does once, so their sum counts too much; when it reaches
-the bound the whole check is run and its figure used. When that fails, the phase
-ends as a resource limit with the last layout that fits. Heavy exact meshes get
-there: 442 copies of pryanik_2 (435 before the finer fill) take 0.7 billion
-units, a run that kept 445 could not be published, and 81 exact ribbed plates
-take 1.1 billion. Envelopes are far below it.
+A result is published after one fresh validation of the whole layout, while an
+added copy is checked against the rest only. Saving has 30 s for that validation,
+so the phase keeps a copy only while the whole check takes at most 10 s
+(`kWholeCheckTime`) on this machine. Checks of added copies repeat the setup a whole
+check does once, so the sum of their times is too high; when it reaches the bound
+the whole check is run and its time used. When that fails, filling and insertion end
+as a resource limit with the last layout that fits, and repacking looks for another
+arrangement. Until 1 January 2027 the bound was 1.3 billion units of validator work,
+reached after 2.5 s on the exact ribbed plate and 5.4 s on pryanik_2, and it turned
+down layouts of 88 to 90 exact plates. A validation now has no work bound of its own:
+the caller's deadline and Stop end it.
+
+## Repacking
+
+The phases above only add copies or move them a little, so an early placement that
+blocks a better arrangement stays. Repacking undoes such choices. A trial takes out
+the one to eight copies nearest to a random point of the box and fills the hole
+again greedily, in rotations of which a random third is left out, from a random
+corner of the box with a random slowest axis. It keeps the result when it holds at
+least as many copies. Keeping equal counts matters: the layout drifts through
+arrangements of the same count until one has room for another copy.
+
+Trials use gap filling's cells, pitch and translation test. Each thread has its own
+grid that counts how many copies reach a cell, so a copy can be taken out as well as
+put in, and only translations that touch the hole are tried. A kept trial goes into a
+layout that the threads share; a thread whose trial started from an older layout
+checks that its hole and its new places are still as they were. Nothing is validated
+until the shared layout has more copies than the last accepted one. Then the validator
+checks the whole proposal, and a rejection returns the threads to the accepted layout.
+
+Repacking gives up after a quarter of the time left without a gain (half, once it has
+gained a copy), or after 200 trials per copy. The second bound is for small layouts:
+ten tiles run through 1,800 trials in 30 ms and need the time for insertion. Holes of
+up to 8 copies reached 95 to 97 enveloped plates, holes of up to 16 reached 88 to 91.
+
+In 60 s the ribbed plate goes from 83 to 95-99 copies as its envelope (the count varies
+between runs) and from 87 to 96 as the exact mesh. Dense lattices and compact parts gain
+nothing: 660 spheres see no better arrangement, and ulamok (36) keeps its count.
 
 ## One more copy
 
-When gap filling finds no free place, a copy may still fit where its neighbours
+When neither finds a free place, a copy may still fit where its neighbours
 can move aside. This search keeps two pictures of the part, neither of which
 proves anything: a signed distance field (negative inside) on about 400,000
 nodes, reaching past the bounds by the pair clearance, and up to 4,000 points on
@@ -474,15 +502,15 @@ with a deadline, in a box:
     validate improving layered double lattices
     validate improving residual-block proposals (depths 1-3)
     validate improving interlocking rows of one rotation, then of a rotation and its twin
-    compact, then fill gaps and grow in one more copy in turn while either adds one
+    compact, then fill gaps, repack and grow in one more copy in turn while any adds one
 return the highest validated count with the actual termination reason
 ```
 
 Every phase shares the Start deadline and Stop control. Physical block and
 interlocking-row trials keep the entry incumbent while testing complete replacement
-layouts. The controller does **not** perform spatial-neighborhood
-removal/reinsertion, equal-count pose exploration, randomized restarts or
-continuous rotation refinement. Extra time can evaluate more candidates but does
+layouts. Repacking removes and reinserts neighbours and explores equal counts, from one
+layout only. The controller does **not** perform randomized restarts, keep several
+layouts (see "For later" below) or refine rotations continuously. Extra time can evaluate more candidates but does
 not guarantee an improved retained count.
 
 A search ends at its deadline, on Stop, or when no phase has anything left to try
@@ -495,8 +523,9 @@ bounds stay, as constants in the phases they shape: the validator work of
 compaction's slides (see above) and the envelope work of an interlocking phase's
 row searches (`kRowSearchWork`, also 1.3 billion units), without which mixed rows on
 pryanik2 search on for half a minute after their last improvement.
-What else stays bounded is a single operation: one geometry query, validation, raster or
-correlation keeps the geometry and compute modules' own safety bounds, so one
+What else stays bounded is a single operation: one geometry query, raster or
+correlation keeps the geometry and compute modules' own safety bounds, and one
+validation gets 10 s, so one
 runaway call ends as an indeterminate proposal rather than taking the whole budget,
 and a layout holds at most 4,096 copies. Without a deadline (native tests) only the
 grid runs. Publication exposes only strictly higher counts through the existing
@@ -514,6 +543,34 @@ work on whichever layout is the incumbent, normally the parent's. A continued ru
 therefore spends part of its budget repeating seeded phases; what it adds over the
 parent is more time for the phases that work on the incumbent, or a finer pitch.
 Nothing else is carried over: no fields, FFT plans, candidate pages or RNG state.
+
+### For later: a search tree of layouts
+
+An idea, not built or measured. Today one layout is improved at a time; the threads
+share it and every phase starts from the best one. A chess engine looks at several
+lines of play, scores each position, drops the hopeless ones at once and spends its time
+on the promising ones. For packing that is a beam search:
+
+- A **position** is a partial or complete layout. A **move** places a copy, or a group of
+  copies such as a lattice layer, or takes a few out and refills them (one repacking trial).
+- Keep the best few layouts instead of one, extend each with several moves, score the
+  results and keep the best few again. Monte Carlo tree search is the variant that
+  decides by repeated trials how much time each branch deserves.
+- **Score** the room still usable, not only the count: for instance how many translations
+  of the part are still free, or how much free space lies in pockets that can hold a
+  copy. Two layouts of equal count differ in exactly this.
+- **Prune** a branch when its count plus the most that can still fit cannot beat the best
+  layout. Free volume over part volume is a safe bound but a weak one for thin parts: it
+  allows 735 ribbed plates where 99 are found. An estimate from achieved densities
+  prunes more, at the risk of dropping a good branch.
+
+The score is the hard part: it must be cheap enough for thousands of layouts and honest
+about waste. Repacking already provides the moves, the count grids and the rule that only
+the validator accepts a layout, and a beam would complement it, since each branch is
+still filled greedily. A cheap first step is to score equal-count layouts within
+repacking, which now accepts every one of them. The next is to start from several
+lattices instead of only the fullest. Build more of it only if those two gain copies on
+the scoreboard.
 
 ## Resource handling
 
