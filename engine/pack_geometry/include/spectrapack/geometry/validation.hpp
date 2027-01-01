@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -47,7 +48,9 @@ struct ValidationLimits {
   std::uint64_t max_copy_count{1'000'000};
   std::uint64_t max_working_bytes{512ULL * 1024ULL * 1024ULL};
   std::uint64_t max_aabb_pair_tests{50'000'000};
-  std::uint64_t max_kernel_work{1'300'000'000};
+  // No bound unless the caller sets one: the deadline and Stop of the caller's
+  // control end a check that takes too long.
+  std::uint64_t max_kernel_work{std::numeric_limits<std::uint64_t>::max()};
   std::uint32_t max_diagnostic_examples{64};
 };
 

@@ -845,3 +845,64 @@ TEST_CASE("One more copy fits once its neighbours move aside", "[solver][insert]
     CHECK(layout[1].copy_id == "right");
     CHECK(geo::revalidate(accepted).validated_solution);
 }
+
+#include "../src/repack.hpp"
+
+TEST_CASE("Repacking undoes a placement that blocks the box", "[solver][repack]")
+{
+    // Three 20 x 10 mm blocks fit this box, but one lying in its middle leaves
+    // less than 6 mm on every side: nothing can be added without moving it.
+    const auto mesh = geo::test_support::cuboid({ 0, 0, 0 }, { 20, 10, 10 });
+    geo::Constraints constraints;
+    constraints.orientations.mode = geo::OrientationMode::cube;
+    const auto context = std::get<std::shared_ptr<const geo::ValidationContext>>(
+        geo::make_validation_context(geo::test_support::accepted(mesh, geo::AssetRole::object),
+                                     geo::BoxDimensions { 31.5, 21.5, 11 }, constraints));
+    const auto low = context->object()->bounds_mm().min;
+    const std::vector<geo::CopyPose> blocked { { "middle",
+                                                 { 5.75 - low[0], 5.75 - low[1], .5 - low[2] },
+                                                 { 0, 0, 0, 1 } } };
+    const double half = std::sqrt(.5);
+    const std::vector<geo::Quaternion> rotations { { 0, 0, 0, 1 }, { 0, 0, half, half } };
+    sol::detail::GapFillRequest request;
+    request.pitch_mm = .25;
+    request.threads = 2;
+    request.max_working_bytes = 256ULL << 20;
+    request.capacity = 16;
+    sol::RunControl control;
+    control.deadline = control.now() + std::chrono::seconds(20);
+
+    SECTION("the better layout is offered and validates")
+    {
+        auto layout = blocked;
+        std::shared_ptr<const geo::ValidatedSolution> accepted;
+        const auto stats = sol::detail::repack(*context, layout, rotations, request, 0, control,
+                                               [&](const std::vector<geo::CopyPose>& proposal) {
+            const auto checked = geo::validate(
+                context, std::get<std::shared_ptr<const geo::Candidate>>(geo::make_candidate(context, proposal)));
+            if (!checked.validated_solution) {
+                return sol::detail::CompactionVerdict::rejected;
+            }
+            accepted = checked.validated_solution;
+            return sol::detail::CompactionVerdict::accepted;
+        });
+        INFO(stats.outcome << " trials=" << stats.trials << " proposals=" << stats.proposals);
+        CHECK(layout.size() == 3);
+        REQUIRE(accepted);
+        CHECK(accepted->copies().size() == 3);
+    }
+    SECTION("a layout the validator turns down changes nothing")
+    {
+        auto layout = blocked;
+        std::size_t offered = 0;
+        sol::detail::repack(*context, layout, rotations, request, 0, control,
+                            [&](const std::vector<geo::CopyPose>& proposal) {
+            offered = std::max(offered, proposal.size());
+            return sol::detail::CompactionVerdict::rejected;
+        });
+        CHECK(offered > 1);
+        REQUIRE(layout.size() == 1);
+        CHECK(layout.front().copy_id == "middle");
+        CHECK(layout.front().translation_mm == blocked.front().translation_mm);
+    }
+}

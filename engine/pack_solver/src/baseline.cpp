@@ -23,6 +23,7 @@
 #include "insert_relax.hpp"
 #include "interlocking_stagger.hpp"
 #include "orientation_cube.hpp"
+#include "repack.hpp"
 #include "slab_lattice.hpp"
 #include "storage_accounting.hpp"
 
@@ -44,6 +45,9 @@ constexpr std::uint64_t kSlideValidationWork = 1'300'000'000;
 // their last improvement: on pryanik2 for half a minute, leaving compaction
 // and insertion three seconds.
 constexpr std::uint64_t kRowSearchWork = 1'300'000'000;
+// The saved result is checked afresh within 30 s of the end of the search, so a
+// layout is published only if its whole check took a third of that.
+constexpr std::chrono::seconds kWholeCheckTime { 10 };
 constexpr std::uint64_t kPendingPoseMetadataBytes = sizeof(std::vector<geometry::CopyPose>)
 #if defined(_MSC_VER) && defined(_DEBUG)
                                                     + sizeof(std::_Container_proxy)
@@ -209,7 +213,7 @@ bool record_validation(RunStats& stats, const geometry::ValidationReport& report
 
 // One geometry query or validation gets the memory still free under the cap
 // and the geometry module's own per-operation bounds; the deadline and Stop end
-// the search, not a work allowance.
+// the search and its checks, not a work allowance.
 geometry::PhysicalQueryLimits query_limits(const BaselineLimits& limits, std::uint64_t live) noexcept {
   geometry::PhysicalQueryLimits query;
   query.max_working_bytes = remaining(limits.max_working_bytes, live);
@@ -219,6 +223,15 @@ geometry::PhysicalQueryLimits query_limits(const BaselineLimits& limits, std::ui
 geometry::ValidationLimits validation_limits(const BaselineLimits& limits, std::uint64_t live) noexcept {
   geometry::ValidationLimits check;
   check.max_working_bytes = remaining(limits.max_working_bytes, live);
+  return check;
+}
+
+// The control of one check: a layout that takes longer to check than one that can
+// be published may is given up.
+RunControl one_check(const RunControl& control) noexcept {
+  auto check = control;
+  const auto last = control.now() + kWholeCheckTime;
+  check.deadline = control.deadline ? std::min(*control.deadline, last) : last;
   return check;
 }
 
@@ -784,7 +797,7 @@ BaselineOutcome run_aabb_baseline_impl(
                 ++out.stats.candidate_evaluations;
                 control.phase(runtime::Phase::validating);
                 const auto checked =
-                    geometry::validate(context, *candidate, validation_limits(limits, live), control);
+                    geometry::validate(context, *candidate, validation_limits(limits, live), one_check(control));
                 if (!record_validation(out.stats, checked.report, live, limits)) {
                     return finish("SLAB_LATTICE_VALIDATION_LIMIT", TerminationReason::resource_limit);
                 }
@@ -890,9 +903,7 @@ BaselineOutcome run_aabb_baseline_impl(
             // Slides and refills keep copy order, so unmoved copies reuse
             // the last accepted arrangement's proofs.
             auto check = validation_limits(limits, live);
-            const auto left = kSlideValidationWork - out.stats.validation_kernel_work;
-            const bool bounded = left < check.max_kernel_work;
-            check.max_kernel_work = std::min(check.max_kernel_work, left);
+            check.max_kernel_work = kSlideValidationWork - out.stats.validation_kernel_work;
             const auto checked = geometry::validate_incremental(accepted, *candidate, check, sliding);
             const bool recorded = record_validation(out.stats, checked.report, live, limits);
             if (recorded && out_of_share()) {
@@ -904,8 +915,8 @@ BaselineOutcome run_aabb_baseline_impl(
             }
             if (checked.report.code.find("LIMIT") != std::string::npos) {
                 // Cut short by the slides' bound, which a cut check need not use
-                // up, or by a limit of the check itself.
-                (bounded ? spent : stopped) = true;
+                // up, or by memory.
+                (checked.report.code.find("WORK") != std::string::npos ? spent : stopped) = true;
                 return detail::CompactionVerdict::stop;
             }
             if (checked.validated_solution) {
@@ -920,40 +931,32 @@ BaselineOutcome run_aabb_baseline_impl(
             }
             return detail::CompactionVerdict::rejected;
         };
-        // A result is published after one fresh check of the whole layout, within
-        // one check's work bound, while a copy added to a layout is checked against
-        // the rest only. The work of the whole check is therefore counted, and a
-        // copy is kept while it fits that bound: on a heavy mesh it stops fitting
-        // (ten more copies between 435 of pryanik_2 need more). Checks of added
-        // copies repeat the setup that a whole check does once, so their sum
-        // counts too much, and the whole check is run when the count says no.
-        const auto whole_bound = geometry::ValidationLimits {}.max_kernel_work;
-        std::optional<std::uint64_t> whole;  // of the layout that copies are being added to
-        bool sealed = false;                 // a layout with more copies could not be certified
-        const auto certified = [&](const std::shared_ptr<const geometry::ValidatedSolution>& next,
-                                   std::uint64_t added) {
-            if (whole && *whole <= whole_bound && added <= whole_bound - *whole) {
+        // A result is published after one fresh check of the whole layout, while a
+        // copy added to a layout is checked against the rest only. A copy is kept
+        // while the whole check stays within its time. The times of the checks of
+        // added copies are summed: they repeat the setup that a whole check does
+        // once, so the sum is too high, and the whole check is run when it says no.
+        using Seconds = std::chrono::duration<double>;
+        std::optional<Seconds> whole;  // for the layout that copies are being added to
+        bool sealed = false;           // a layout with more copies could not be certified
+        const auto certified = [&](const std::shared_ptr<const geometry::ValidatedSolution>& next, Seconds added) {
+            if (whole && *whole + added <= kWholeCheckTime) {
                 *whole += added;
                 return true;
             }
-            const auto fresh = geometry::revalidate(next, validation_limits(limits, live), control);
+            const auto began = control.now();
+            const auto fresh = geometry::revalidate(next, validation_limits(limits, live), one_check(control));
             if (!record_validation(out.stats, fresh.report, live, limits) ||
                 fresh.report.validity != geometry::Validity::valid) {
                 sealed = true;
                 return false;
             }
-            whole = fresh.report.kernel_work;
+            whole = control.now() - began;
             return true;
         };
-        // Gap filling inserts one copy per check, so each check is bounded on its
-        // own rather than by the work bound that the slides' whole-layout trials share.
         bool fill_failed = false;
         double fill_pitch {};
-        const auto fill = [&](std::shared_ptr<const geometry::ValidatedSolution> base, double finer) {
-            fill_pitch = 0;
-            if (!(limits.gap_fill_pitch_mm > 0) || boundary(control) != Boundary::none) {
-                return base;
-            }
+        const auto cells_request = [&](double finer) {
             detail::GapFillRequest request;
             request.pitch_mm = limits.gap_fill_pitch_mm;
             request.finer = finer;
@@ -962,6 +965,14 @@ BaselineOutcome run_aabb_baseline_impl(
             request.capacity = capacity;
             request.working_set_estimate = limits.working_set_estimate;
             request.working_set_context = limits.working_set_context;
+            return request;
+        };
+        const auto fill = [&](std::shared_ptr<const geometry::ValidatedSolution> base, double finer) {
+            fill_pitch = 0;
+            if (!(limits.gap_fill_pitch_mm > 0) || boundary(control) != Boundary::none) {
+                return base;
+            }
+            const auto request = cells_request(finer);
             // `base` advances with each insertion; keep the layout the filler reads alive.
             const auto start = base;
             const auto filled = detail::fill_gaps(
@@ -978,14 +989,15 @@ BaselineOutcome run_aabb_baseline_impl(
                 }
                 ++out.stats.candidate_evaluations;
                 control.phase(runtime::Phase::validating);
-                const auto checked =
-                    geometry::validate_incremental(base, *candidate, validation_limits(limits, live), control);
+                const auto began = control.now();
+                const auto checked = geometry::validate_incremental(base, *candidate, validation_limits(limits, live),
+                                                                    one_check(control));
                 if (!record_validation(out.stats, checked.report, live, limits) ||
                     boundary(control) != Boundary::none) {
                     return detail::GapVerdict::stop;
                 }
                 if (checked.validated_solution) {
-                    if (!certified(checked.validated_solution, checked.report.kernel_work)) {
+                    if (!certified(checked.validated_solution, control.now() - began)) {
                         return detail::GapVerdict::stop;
                     }
                     base = checked.validated_solution;
@@ -1035,12 +1047,51 @@ BaselineOutcome run_aabb_baseline_impl(
                 }
             }
         }
+        // Checks and publishes a layout with more copies, some of them moved.
+        bool unpublished = false;
+        const auto improve = [&](const std::vector<geometry::CopyPose>& proposal) {
+            if (boundary(control) != Boundary::none) {
+                return detail::CompactionVerdict::stop;
+            }
+            const auto made = geometry::make_candidate(context, proposal);
+            const auto* candidate = std::get_if<std::shared_ptr<const geometry::Candidate>>(&made);
+            if (!candidate) {
+                return detail::CompactionVerdict::rejected;
+            }
+            ++out.stats.candidate_evaluations;
+            control.phase(runtime::Phase::validating);
+            const auto began = control.now();
+            const auto checked =
+                geometry::validate_incremental(accepted, *candidate, validation_limits(limits, live), one_check(control));
+            if (!record_validation(out.stats, checked.report, live, limits)) {
+                return detail::CompactionVerdict::stop;
+            }
+            if (checked.validated_solution) {
+                // Copies moved aside are counted at both poses, which again counts too much.
+                if (!certified(checked.validated_solution, control.now() - began)) {
+                    return detail::CompactionVerdict::stop;
+                }
+                // Insertion can run to the deadline, so each copy is published as it is found.
+                accepted = checked.validated_solution;
+                unpublished = !offer(accepted, live);
+                return unpublished || boundary(control) != Boundary::none ? detail::CompactionVerdict::stop
+                                                                          : detail::CompactionVerdict::accepted;
+            }
+            if (boundary(control) != Boundary::none) {
+                return detail::CompactionVerdict::stop;
+            }
+            ++(checked.report.validity == geometry::Validity::invalid ? out.stats.invalid_candidates
+                                                                      : out.stats.indeterminate_candidates);
+            return detail::CompactionVerdict::rejected;
+        };
         // Slides open space at the walls they moved away from, including sweeps
         // cut short by their share of the time or of validator work; free places
-        // are filled first. With none left, one more copy can still fit where its
-        // neighbours have room to move aside, and moved copies can leave free
-        // places behind, so the two alternate. When neither adds a copy, a finer
-        // grid can still show a free place, until the grid cannot get finer.
+        // are filled first. Then earlier choices are undone: a few neighbours are
+        // taken out and their hole is filled another way. Last, one more copy can
+        // still fit where its neighbours have room to move aside. Each can leave
+        // room for the others, so they take turns while any adds a copy. When none
+        // does, a finer grid can still show a free place, until the grid cannot
+        // get finer.
         bool jammed = false;  // insertion found no copy for this layout
         double finer = 1, coarsest = std::numeric_limits<double>::infinity();
         const auto refine = [&] {
@@ -1051,7 +1102,7 @@ BaselineOutcome run_aabb_baseline_impl(
             finer *= 1.5;
             return true;
         };
-        for (;;) {
+        for (std::uint64_t round = 0;; ++round) {
             const auto before = accepted->copies().size();
             accepted = fill(accepted, finer);
             if (fill_failed) {
@@ -1060,61 +1111,52 @@ BaselineOutcome run_aabb_baseline_impl(
             if (accepted != incumbent.best()->solution && !offer(accepted, live)) {
                 return out;
             }
-            if (sealed || !control.deadline || accepted->copies().size() >= capacity ||
-                boundary(control) != Boundary::none) {
+            const auto ended = [&] {
+                return sealed || !control.deadline || accepted->copies().size() >= capacity ||
+                       boundary(control) != Boundary::none;
+            };
+            if (ended()) {
                 break;
             }
-            if (jammed && accepted->copies().size() == before) {
-                if (!refine()) {
+            auto layout = accepted->copies();
+            if (fill_pitch > 0) {
+                const auto repacked =
+                    detail::repack(*context, layout, seeds, cells_request(finer), round, control,
+                                   [&](const std::vector<geometry::CopyPose>& proposal) {
+                    const auto verdict = improve(proposal);
+                    // Another arrangement of as many copies can take less time to check.
+                    if (sealed && boundary(control) == Boundary::none) {
+                        sealed = false;
+                        return detail::CompactionVerdict::rejected;
+                    }
+                    return verdict;
+                });
+                auto repack_live = live;
+                if (!checked_add(repack_live, repacked.working_bytes_peak) ||
+                    !update_peak(out.stats, repack_live, limits)) {
+                    return finish("COMPACTION_MEMORY_LIMIT", TerminationReason::resource_limit);
+                }
+                if (unpublished) {
+                    return out;
+                }
+                if (ended()) {
                     break;
                 }
-                continue;
             }
-            auto layout = accepted->copies();
-            bool unpublished = false;
-            jammed = true;
-            detail::insert_copies(*context, layout, seeds, capacity, limits.gap_fill_threads, control,
-                                  [&](const std::vector<geometry::CopyPose>& proposal) {
-                if (boundary(control) != Boundary::none) {
-                    return detail::CompactionVerdict::stop;
+            if (!jammed || accepted->copies().size() != before) {
+                const auto packed = accepted->copies().size();
+                layout = accepted->copies();
+                detail::insert_copies(*context, layout, seeds, capacity, limits.gap_fill_threads, control, improve);
+                if (unpublished) {
+                    return out;
                 }
-                const auto made = geometry::make_candidate(context, proposal);
-                const auto* candidate = std::get_if<std::shared_ptr<const geometry::Candidate>>(&made);
-                if (!candidate) {
-                    return detail::CompactionVerdict::rejected;
+                jammed = accepted->copies().size() == packed;
+                if (ended()) {
+                    break;
                 }
-                ++out.stats.candidate_evaluations;
-                control.phase(runtime::Phase::validating);
-                // A settled layout is rare enough to check under the run's own deadline.
-                const auto checked =
-                    geometry::validate_incremental(accepted, *candidate, validation_limits(limits, live), control);
-                if (!record_validation(out.stats, checked.report, live, limits)) {
-                    return detail::CompactionVerdict::stop;
-                }
-                if (checked.validated_solution) {
-                    // Copies moved aside are counted at both poses, which again counts too much.
-                    if (!certified(checked.validated_solution, checked.report.kernel_work)) {
-                        return detail::CompactionVerdict::stop;
-                    }
-                    // Insertion can run to the deadline, so each copy is published as it is found.
-                    accepted = checked.validated_solution;
-                    unpublished = !offer(accepted, live);
-                    jammed = false;
-                    return unpublished || boundary(control) != Boundary::none ? detail::CompactionVerdict::stop
-                                                                              : detail::CompactionVerdict::accepted;
-                }
-                if (boundary(control) != Boundary::none) {
-                    return detail::CompactionVerdict::stop;
-                }
-                ++(checked.report.validity == geometry::Validity::invalid ? out.stats.invalid_candidates
-                                                                          : out.stats.indeterminate_candidates);
-                return detail::CompactionVerdict::rejected;
-            });
-            if (unpublished) {
-                return out;
             }
-            // The fill found all it can at this pitch before insertion ran.
-            if (sealed || (jammed && !refine())) {
+            // A finer grid can still show a free place where none of them found one.
+            if (accepted->copies().size() == before && !refine()) {
                 break;
             }
         }
@@ -1331,7 +1373,7 @@ BaselineOutcome run_aabb_baseline_impl(
             ++out.stats.candidate_evaluations;
             control.phase(runtime::Phase::validating);
             auto checked = geometry::validate(context, std::get<std::shared_ptr<const geometry::Candidate>>(made),
-                                              validation_limits(limits, live), control);
+                                              validation_limits(limits, live), one_check(control));
             if (!record_validation(out.stats, checked.report, live, limits)) {
                 return finish("STAGGER_VALIDATION_LIMIT", TerminationReason::resource_limit);
             }
@@ -1448,7 +1490,7 @@ BaselineOutcome run_aabb_baseline_impl(
             ++out.stats.candidate_evaluations;
             control.phase(runtime::Phase::validating);
             auto checked = geometry::validate(context, std::get<std::shared_ptr<const geometry::Candidate>>(made),
-                                              validation_limits(limits, trial_live), control);
+                                              validation_limits(limits, trial_live), one_check(control));
             if (!record_validation(out.stats, checked.report, trial_live, limits)) {
                 return fail("BLOCK_VALIDATION_LIMIT");
             }
@@ -1672,7 +1714,7 @@ BaselineOutcome run_aabb_baseline_impl(
           auto candidate = std::get<std::shared_ptr<const geometry::Candidate>>(std::move(made));
           out.stats.candidate_evaluations += additions.size();
           auto checked = geometry::validate_incremental(working_solution, candidate,
-                                                        validation_limits(limits, candidate_live), control);
+                                                        validation_limits(limits, candidate_live), one_check(control));
           if (!record_validation(out.stats, checked.report, candidate_live, limits)) {
               out.termination_reason = TerminationReason::resource_limit;
               out.diagnostic_code = "PHYSICAL_RESOURCE_LIMIT";
@@ -1684,7 +1726,9 @@ BaselineOutcome run_aabb_baseline_impl(
                   return Submission::rejected;
               }
               ++out.stats.indeterminate_candidates;
-              if (resource_code(checked.report.code)) {
+              const bool too_slow =
+                  checked.report.code == "DEADLINE_EXCEEDED" && boundary(control) == Boundary::none;
+              if (too_slow || resource_code(checked.report.code)) {
                   out.termination_reason = TerminationReason::resource_limit;
                   out.diagnostic_code = "PHYSICAL_VALIDATION_RESOURCE";
                   out.failure_details = RunFailureDetails {
